@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import org.fitznet.fitznetapi.util.JwtUtil;
 import org.junit.jupiter.api.AfterEach;
@@ -235,6 +236,83 @@ class JwtAuthenticationFilterTest {
     verify(jwtUtil, times(1)).extractUsername(token);
     verify(jwtUtil, times(1)).validateToken(token);
     verify(filterChain, times(1)).doFilter(request, response);
+  }
+
+  @Test
+  void doFilterInternalShouldAuthenticateFromSessionCookieWhenNoAuthorizationHeader()
+      throws ServletException, IOException {
+    String token = "cookie.jwt.token";
+    request.setCookies(new Cookie(SessionCookie.NAME, token));
+
+    when(jwtUtil.extractUsername(token)).thenReturn("testuser");
+    when(jwtUtil.validateToken(token)).thenReturn(true);
+    when(userService.readByUsername("testuser"))
+        .thenReturn(org.fitznet.fitznetapi.model.User.builder().username("testuser").build());
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+    assertEquals("testuser", SecurityContextHolder.getContext().getAuthentication().getName());
+    verify(filterChain, times(1)).doFilter(request, response);
+  }
+
+  @Test
+  void doFilterInternalShouldPreferBearerHeaderOverSessionCookie()
+      throws ServletException, IOException {
+    String headerToken = "header.jwt.token";
+    request.addHeader("Authorization", "Bearer " + headerToken);
+    request.setCookies(new Cookie(SessionCookie.NAME, "cookie.jwt.token"));
+
+    when(jwtUtil.extractUsername(headerToken)).thenReturn("headeruser");
+    when(jwtUtil.validateToken(headerToken)).thenReturn(true);
+    when(userService.readByUsername("headeruser"))
+        .thenReturn(org.fitznet.fitznetapi.model.User.builder().username("headeruser").build());
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertEquals("headeruser", SecurityContextHolder.getContext().getAuthentication().getName());
+    verify(jwtUtil, never()).extractUsername("cookie.jwt.token");
+    verify(filterChain, times(1)).doFilter(request, response);
+  }
+
+  @Test
+  void doFilterInternalShouldNotFallBackToSessionCookieWhenBearerHeaderIsInvalid()
+      throws ServletException, IOException {
+    request.addHeader("Authorization", "Bearer bad.token");
+    request.setCookies(new Cookie(SessionCookie.NAME, "cookie.jwt.token"));
+    when(jwtUtil.extractUsername("bad.token")).thenThrow(new RuntimeException("Invalid"));
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertNull(SecurityContextHolder.getContext().getAuthentication());
+    verify(jwtUtil, never()).extractUsername("cookie.jwt.token");
+    verify(filterChain, times(1)).doFilter(request, response);
+  }
+
+  @Test
+  void doFilterInternalShouldNotAuthenticateInvalidSessionCookie()
+      throws ServletException, IOException {
+    String token = "invalid.jwt.token";
+    request.setCookies(new Cookie(SessionCookie.NAME, token));
+
+    when(jwtUtil.extractUsername(token)).thenReturn("testuser");
+    when(jwtUtil.validateToken(token)).thenReturn(false);
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertNull(SecurityContextHolder.getContext().getAuthentication());
+    verify(filterChain, times(1)).doFilter(request, response);
+  }
+
+  @Test
+  void doFilterInternalShouldIgnoreCookiesWithOtherNames() throws ServletException, IOException {
+    request.setCookies(new Cookie("some_other_cookie", "some.jwt.token"));
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertNull(SecurityContextHolder.getContext().getAuthentication());
+    verify(filterChain, times(1)).doFilter(request, response);
+    verify(jwtUtil, never()).extractUsername(anyString());
   }
 
   @Test
