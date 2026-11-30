@@ -1,5 +1,6 @@
 package org.fitznet.fitznetapi.controller;
 
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.util.HashSet;
 import java.util.List;
@@ -7,12 +8,14 @@ import java.util.Set;
 
 import jakarta.validation.constraints.NotBlank;
 import org.fitznet.fitznetapi.config.AdminApiKeyFilter;
+import org.fitznet.fitznetapi.config.SessionCookie;
 import org.fitznet.fitznetapi.dto.UserDTO;
 import org.fitznet.fitznetapi.dto.requests.LoginRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateProfileRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateUserRequestDto;
 import org.fitznet.fitznetapi.dto.responses.DeleteUserResponseDto;
 import org.fitznet.fitznetapi.dto.responses.LoginResponseDto;
+import org.fitznet.fitznetapi.dto.responses.LogoutResponseDto;
 import org.fitznet.fitznetapi.dto.responses.UpdateProfileResponseDto;
 import org.fitznet.fitznetapi.dto.responses.UserResponseDto;
 import org.fitznet.fitznetapi.model.User;
@@ -24,6 +27,7 @@ import org.slf4j.Logger;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -41,6 +45,7 @@ public class UserController {
 
   @Autowired UserService userService;
   @Autowired JwtUtil jwtUtil;
+  @Autowired SessionCookie sessionCookie;
 
   static final Logger log = LoggerFactory.getLogger(UserController.class);
   @Autowired private UserRepository userRepository;
@@ -156,7 +161,15 @@ public class UserController {
   }
 
   @PostMapping("/user/login")
-  public LoginResponseDto login(@RequestBody @Valid LoginRequestDto loginRequest) {
+  public LoginResponseDto login(
+      @RequestBody @Valid LoginRequestDto loginRequest, HttpServletResponse response) {
+    LoginResponseDto result = login(loginRequest);
+    response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(result.getToken()).toString());
+    return result;
+  }
+
+  /** Checks credentials and returns the JWT. gRPC calls this directly, since it has no cookies. */
+  public LoginResponseDto login(LoginRequestDto loginRequest) {
     log.info("Request for /user/login - {}", loginRequest.getUsername());
 
     boolean isValid = userService.verifyPassword(loginRequest.getUsername(), loginRequest.getPassword());
@@ -168,6 +181,18 @@ public class UserController {
     } else {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid username or password");
     }
+  }
+
+  /** Ends the browser session by expiring the {@code fitznet_session} cookie. */
+  @PostMapping("/user/logout")
+  public LogoutResponseDto logout(HttpServletResponse response) {
+    response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.clear().toString());
+    return logout();
+  }
+
+  /** The JWT is stateless; logout only needs to tell the caller it succeeded. */
+  public LogoutResponseDto logout() {
+    return new LogoutResponseDto(true, "Logged out");
   }
 
   private boolean doesUserAlreadyExist(String username) {

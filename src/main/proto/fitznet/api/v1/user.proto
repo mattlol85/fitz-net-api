@@ -24,6 +24,9 @@ service UserService {
   rpc UpdateProfile(UpdateProfileRequest) returns (UpdateProfileResponse);
   // POST /user/login
   rpc Login(LoginRequest) returns (LoginResponse);
+  // POST /user/logout - acknowledges logout. gRPC clients hold no browser cookie, so they discard
+  // their own JWT; the session cookie is only cleared on the REST response.
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
 }
 
 message User {
@@ -98,4 +101,11 @@ message LoginResponse {
   string token = 5;
   optional string board_color = 6;
   repeated string permissions = 7;
+}
+
+message LogoutRequest {}
+
+message LogoutResponse {
+  bool success = 1;
+  string message = 2;
 }

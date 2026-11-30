@@ -14,6 +14,7 @@ import org.fitznet.fitznetapi.dto.requests.UpdateProfileRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateUserRequestDto;
 import org.fitznet.fitznetapi.dto.responses.DeleteUserResponseDto;
 import org.fitznet.fitznetapi.dto.responses.LoginResponseDto;
+import org.fitznet.fitznetapi.dto.responses.LogoutResponseDto;
 import org.fitznet.fitznetapi.dto.responses.UserResponseDto;
 import org.fitznet.fitznetapi.grpc.proto.CreateUserRequest;
 import org.fitznet.fitznetapi.grpc.proto.DeleteMeRequest;
@@ -23,6 +24,8 @@ import org.fitznet.fitznetapi.grpc.proto.ListUsersRequest;
 import org.fitznet.fitznetapi.grpc.proto.ListUsersResponse;
 import org.fitznet.fitznetapi.grpc.proto.LoginRequest;
 import org.fitznet.fitznetapi.grpc.proto.LoginResponse;
+import org.fitznet.fitznetapi.grpc.proto.LogoutRequest;
+import org.fitznet.fitznetapi.grpc.proto.LogoutResponse;
 import org.fitznet.fitznetapi.grpc.proto.ReadUserRequest;
 import org.fitznet.fitznetapi.grpc.proto.ReadUserResponse;
 import org.fitznet.fitznetapi.grpc.proto.UpdateProfileRequest;
@@ -126,5 +129,16 @@ public class UserGrpcService extends UserServiceGrpc.UserServiceImplBase {
     ifPresent(login.getEmail(), response::setEmail);
     ifPresent(login.getBoardColor(), response::setBoardColor);
     reply(observer, response.build());
+  }
+
+  @Override
+  public void logout(LogoutRequest request, StreamObserver<LogoutResponse> observer) {
+    LogoutResponseDto logout = userController.logout();
+    reply(
+        observer,
+        LogoutResponse.newBuilder()
+            .setSuccess(logout.isSuccess())
+            .setMessage(logout.getMessage())
+            .build());
   }
 }

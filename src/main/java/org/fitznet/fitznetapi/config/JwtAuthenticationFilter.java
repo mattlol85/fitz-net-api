@@ -2,6 +2,7 @@ package org.fitznet.fitznetapi.config;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -39,8 +40,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
 
     if (SecurityContextHolder.getContext().getAuthentication() == null) {
+      // An Authorization header always decides, even if its token is bad. The session cookie is
+      // only a fallback for requests that send no header at all (browser pages).
+      String authorization = request.getHeader("Authorization");
       UsernamePasswordAuthenticationToken authenticationToken =
-          authenticate(request.getHeader("Authorization"));
+          authorization != null
+              ? authenticate(authorization)
+              : authenticateSessionCookie(request);
       if (authenticationToken != null) {
         authenticationToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
         SecurityContextHolder.getContext().setAuthentication(authenticationToken);
@@ -55,17 +61,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
    * invalid. Shared with the gRPC server (GrpcAuthInterceptor).
    */
   public UsernamePasswordAuthenticationToken authenticate(String authorizationHeader) {
-    String username = null;
-    String jwt = null;
+    if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+      return null;
+    }
+    return authenticateToken(authorizationHeader.substring(7));
+  }
 
-    // Extract JWT token from Authorization header
-    if (authorizationHeader != null && authorizationHeader.startsWith("Bearer ")) {
-      jwt = authorizationHeader.substring(7);
-      try {
-        username = jwtUtil.extractUsername(jwt);
-      } catch (Exception e) {
-        log.warn("Error extracting username from JWT: {}", e.getMessage());
+  /** Authenticates the {@code fitznet_session} cookie, or returns null when it is absent or invalid. */
+  private UsernamePasswordAuthenticationToken authenticateSessionCookie(HttpServletRequest request) {
+    Cookie[] cookies = request.getCookies();
+    if (cookies == null) {
+      return null;
+    }
+    for (Cookie cookie : cookies) {
+      if (SessionCookie.NAME.equals(cookie.getName())) {
+        return authenticateToken(cookie.getValue());
       }
+    }
+    return null;
+  }
+
+  /** Validates a JWT and loads its user. Returns null when the token or user is not valid. */
+  private UsernamePasswordAuthenticationToken authenticateToken(String jwt) {
+    if (jwt == null || jwt.isBlank()) {
+      return null;
+    }
+
+    String username = null;
+    try {
+      username = jwtUtil.extractUsername(jwt);
+    } catch (Exception e) {
+      log.warn("Error extracting username from JWT: {}", e.getMessage());
     }
     if (username == null) {
       return null;
@@ -93,4 +119,3 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     return new UsernamePasswordAuthenticationToken(user.getUsername(), null, authorities);
   }
 }
-
