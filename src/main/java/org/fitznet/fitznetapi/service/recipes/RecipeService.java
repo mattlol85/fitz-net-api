@@ -21,6 +21,7 @@ import org.fitznet.fitznetapi.model.Recipe;
 import org.fitznet.fitznetapi.model.RecipeBook;
 import org.fitznet.fitznetapi.model.RecipeIngredient;
 import org.fitznet.fitznetapi.repository.RecipeRepository;
+import org.fitznet.fitznetapi.repository.RecipeRepositoryCustom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -58,21 +59,27 @@ public class RecipeService {
 
   /**
    * The caller's recipes, newest first: every {@code ingredients} value must match (AND), {@code q}
-   * is a case-insensitive literal match on the title and {@code chapterId} filters by chapter.
+   * is a case-insensitive literal match on the title and {@code categoryId} filters by category.
    */
-  public RecipeListDto list(String username, List<String> ingredients, String q, String chapterId) {
+  public RecipeListDto list(String username, List<String> ingredients, String q, String categoryId) {
     List<String> terms = searchTerms(ingredients);
     String title = blankToNull(q);
     if (title != null && title.length() > MAX_QUERY_CHARS) {
       throw badRequest("q must be at most " + MAX_QUERY_CHARS + " characters");
     }
-    String chapter = blankToNull(chapterId);
+    String category = blankToNull(categoryId);
+    List<String> active = RecipeBookService.categoryIds(books.getOrCreate(username));
+    if (category != null && !RecipeRepositoryCustom.UNCATEGORIZED.equals(category) && !active.contains(category)) {
+      return new RecipeListDto(List.of(), 0);
+    }
     List<RecipeSummaryDto> items =
-        recipes.search(username, terms, title, chapter, MAX_RESULTS).stream()
-            .map(RecipeService::toSummary)
+        recipes.search(username, terms, title, category, active, MAX_RESULTS).stream()
+            .map(recipe -> toSummary(recipe, active))
             .toList();
     long total =
-        items.size() < MAX_RESULTS ? items.size() : recipes.countMatching(username, terms, title, chapter);
+        items.size() < MAX_RESULTS
+            ? items.size()
+            : recipes.countMatching(username, terms, title, category, active);
     return new RecipeListDto(items, total);
   }
 
@@ -88,14 +95,15 @@ public class RecipeService {
   }
 
   public RecipeDto get(String username, String id) {
-    return toDto(load(username, id));
+    Recipe recipe = load(username, id);
+    return toDto(recipe, RecipeBookService.categoryIds(books.getOrCreate(username)));
   }
 
   // ---- writes ------------------------------------------------------------------------------
 
   public RecipeDto create(String username, RecipeRequestDto request) {
     RecipeBook book = books.getOrCreate(username);
-    Recipe recipe = fromRequest(book, request);
+    Recipe recipe = fromRequest(book, request, null);
     // The id is chosen up front so the photo can be claimed before the recipe exists.
     recipe.setId(new ObjectId().toHexString());
     if (recipe.getImageId() != null) {
@@ -108,14 +116,14 @@ public class RecipeService {
     recipe.setUpdatedAt(now);
     Recipe saved = recipes.save(recipe);
     logger.info("Created recipe {} in book {}", saved.getId(), book.getId());
-    return toDto(saved);
+    return toDto(saved, RecipeBookService.categoryIds(book));
   }
 
   /** Replaces the recipe's content; {@code createdAt} (the date added) never changes. */
   public RecipeDto update(String username, String id, RecipeRequestDto request) {
     Recipe existing = load(username, id);
     RecipeBook book = books.getOrCreate(username);
-    Recipe recipe = fromRequest(book, request);
+    Recipe recipe = fromRequest(book, request, existing);
     String oldImageId = existing.getImageId();
     if (recipe.getImageId() != null && !recipe.getImageId().equals(oldImageId)) {
       images.claim(username, recipe.getImageId(), existing.getId());
@@ -129,7 +137,7 @@ public class RecipeService {
     if (oldImageId != null && !oldImageId.equals(saved.getImageId())) {
       images.delete(oldImageId);
     }
-    return toDto(saved);
+    return toDto(saved, RecipeBookService.categoryIds(book));
   }
 
   /** Deletes the recipe and its photo. */
@@ -153,10 +161,25 @@ public class RecipeService {
   }
 
   /** The normalized, validated content of a request (no id, owner or timestamps yet). */
-  private static Recipe fromRequest(RecipeBook book, RecipeRequestDto request) {
+  private static Recipe fromRequest(RecipeBook book, RecipeRequestDto request, Recipe existing) {
+    List<String> active = RecipeBookService.categoryIds(book);
     String chapterId = blankToNull(request.getChapterId());
-    if (chapterId != null && !RecipeBookService.hasChapter(book, chapterId)) {
-      throw badRequest("Unknown chapter id");
+    List<String> requested = request.getCategoryIds();
+    Set<String> categories = new LinkedHashSet<>();
+    if (requested != null) {
+      requested.stream().map(String::trim).forEach(categories::add);
+    } else {
+      if (chapterId != null) {
+        categories.add(chapterId);
+      }
+      // A legacy client edits the first assignment. Keep any additional categories.
+      if (existing != null) {
+        activeCategoryIds(existing, active).stream().skip(1)
+            .forEach(categories::add);
+      }
+    }
+    if (!active.containsAll(categories)) {
+      throw badRequest("Unknown category id");
     }
     List<RecipeIngredient> ingredients = new ArrayList<>();
     for (RecipeIngredientDto row : request.getIngredients()) {
@@ -171,7 +194,8 @@ public class RecipeService {
     List<String> instructions = request.getInstructions().stream().map(String::trim).toList();
     List<String> names = IngredientNormalizer.names(ingredients.stream().map(RecipeIngredient::name).toList());
     return Recipe.builder()
-        .chapterId(chapterId)
+        .chapterId(categories.stream().findFirst().orElse(null))
+        .categoryIds(List.copyOf(categories))
         .title(request.getTitle().trim())
         .servings(request.getServings())
         .prepMinutes(request.getPrepMinutes())
@@ -212,20 +236,23 @@ public class RecipeService {
     return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
   }
 
-  static RecipeSummaryDto toSummary(Recipe r) {
+  private static RecipeSummaryDto toSummary(Recipe r, List<String> active) {
+    List<String> categories = activeCategoryIds(r, active);
     return new RecipeSummaryDto(
         r.getId(),
         r.getTitle(),
-        r.getChapterId(),
+        categories.isEmpty() ? null : categories.getFirst(),
         r.getImageId(),
         r.getServings(),
         r.getPrepMinutes(),
         r.getCookMinutes(),
         Objects.requireNonNullElse(r.getIngredientNames(), List.of()),
-        r.getCreatedAt());
+        r.getCreatedAt(),
+        categories);
   }
 
-  static RecipeDto toDto(Recipe r) {
+  private static RecipeDto toDto(Recipe r, List<String> active) {
+    List<String> categories = activeCategoryIds(r, active);
     List<RecipeIngredientDto> ingredients =
         r.getIngredients() == null
             ? List.of()
@@ -235,7 +262,7 @@ public class RecipeService {
     return new RecipeDto(
         r.getId(),
         r.getTitle(),
-        r.getChapterId(),
+        categories.isEmpty() ? null : categories.getFirst(),
         r.getImageId(),
         r.getServings(),
         r.getPrepMinutes(),
@@ -244,7 +271,19 @@ public class RecipeService {
         r.getCreatedAt(),
         ingredients,
         Objects.requireNonNullElse(r.getInstructions(), List.of()),
-        r.getUpdatedAt());
+        r.getUpdatedAt(),
+        categories);
+  }
+
+  private static List<String> categoryIds(Recipe recipe) {
+    if (recipe.getCategoryIds() != null) {
+      return recipe.getCategoryIds();
+    }
+    return recipe.getChapterId() == null ? List.of() : List.of(recipe.getChapterId());
+  }
+
+  private static List<String> activeCategoryIds(Recipe recipe, List<String> active) {
+    return categoryIds(recipe).stream().filter(active::contains).toList();
   }
 
   /** Mongo stores milliseconds; truncating keeps a write's response equal to later reads. */

@@ -41,6 +41,7 @@ public class RecipeGrpcService extends RecipeServiceGrpc.RecipeServiceImplBase {
             recipeController.listRecipes(
                 request.getIngredientsList(),
                 optional(request.hasQ(), request.getQ()),
+                optional(request.hasCategoryId(), request.getCategoryId()),
                 optional(request.hasChapterId(), request.getChapterId()))));
   }
 

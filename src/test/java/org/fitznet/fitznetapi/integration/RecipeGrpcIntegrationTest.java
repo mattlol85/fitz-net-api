@@ -35,6 +35,7 @@ import org.fitznet.fitznetapi.grpc.proto.Recipe;
 import org.fitznet.fitznetapi.grpc.proto.RecipeBook;
 import org.fitznet.fitznetapi.grpc.proto.RecipeBookServiceGrpc;
 import org.fitznet.fitznetapi.grpc.proto.RecipeChapterInput;
+import org.fitznet.fitznetapi.grpc.proto.RecipeCategorySelection;
 import org.fitznet.fitznetapi.grpc.proto.RecipeImage;
 import org.fitznet.fitznetapi.grpc.proto.RecipeImageContent;
 import org.fitznet.fitznetapi.grpc.proto.RecipeImageServiceGrpc;
@@ -195,6 +196,28 @@ class RecipeGrpcIntegrationTest {
   }
 
   // ---- RecipeService -----------------------------------------------------------------------
+
+  @Test
+  void shouldAssignFilterAndClearMultipleCategories() {
+    RecipeBook book = bookAs(alice).getRecipeBook(GetRecipeBookRequest.getDefaultInstance());
+    String first = book.getCategories(0).getId();
+    String second = book.getCategories(1).getId();
+    RecipeInput tagged = input("Brunch", "eggs").toBuilder()
+        .setCategories(RecipeCategorySelection.newBuilder().addIds(first).addIds(second))
+        .build();
+    Recipe created = recipesAs(alice).createRecipe(CreateRecipeRequest.newBuilder().setRecipe(tagged).build());
+    assertEquals(List.of(first, second), created.getCategoryIdsList());
+    for (String id : List.of(first, second)) {
+      ListRecipesResponse match = recipesAs(alice).listRecipes(ListRecipesRequest.newBuilder().setCategoryId(id).build());
+      assertEquals(1, match.getTotal());
+      assertEquals(List.of(first, second), match.getItems(0).getCategoryIdsList());
+    }
+    Recipe cleared = recipesAs(alice).updateRecipe(UpdateRecipeRequest.newBuilder()
+        .setRecipeId(created.getId())
+        .setRecipe(tagged.toBuilder().setCategories(RecipeCategorySelection.getDefaultInstance()))
+        .build());
+    assertTrue(cleared.getCategoryIdsList().isEmpty());
+  }
 
   @Test
   void shouldRoundTripRecipesSearchAndIndex() {

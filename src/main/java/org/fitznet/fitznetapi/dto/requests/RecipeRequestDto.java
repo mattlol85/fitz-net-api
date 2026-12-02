@@ -13,9 +13,8 @@ import lombok.NoArgsConstructor;
 
 /**
  * Body of {@code POST /recipes} and {@code PUT /recipes/{id}} (a PUT replaces the recipe; its
- * {@code createdAt} never changes). {@code chapterId} must be a chapter of the caller's book (null =
- * Unsorted) and {@code imageId} an image the caller uploaded that no other recipe uses; the service
- * checks both.
+ * {@code createdAt} never changes). Category IDs must belong to the caller's book. An image ID
+ * must refer to an image uploaded by the caller that no other recipe uses.
  */
 @Data
 @NoArgsConstructor
@@ -58,4 +57,13 @@ public class RecipeRequestDto {
 
   @Size(max = 64)
   String imageId;
+
+  @Size(max = UpdateRecipeBookRequestDto.MAX_CHAPTERS)
+  List<@NotBlank @Size(max = 64) String> categoryIds;
+
+  public RecipeRequestDto(
+      String title, String chapterId, Integer servings, Integer prepMinutes, Integer cookMinutes,
+      List<RecipeIngredientDto> ingredients, List<String> instructions, String imageId) {
+    this(title, chapterId, servings, prepMinutes, cookMinutes, ingredients, instructions, imageId, null);
+  }
 }

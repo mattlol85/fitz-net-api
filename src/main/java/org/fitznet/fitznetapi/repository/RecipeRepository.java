@@ -11,4 +11,6 @@ import org.springframework.stereotype.Repository;
 public interface RecipeRepository extends MongoRepository<Recipe, String>, RecipeRepositoryCustom {
 
   Optional<Recipe> findByIdAndOwnerUsername(String id, String ownerUsername);
+
+  long countByOwnerUsername(String ownerUsername);
 }

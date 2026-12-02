@@ -1,5 +1,6 @@
 package org.fitznet.fitznetapi.dto.requests;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -11,8 +12,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Body of {@code PUT /recipe-book}. {@code chapters} replaces the whole chapter list in book order;
- * recipes in a chapter that is no longer listed move to Unsorted.
+ * Body of {@code PUT /recipe-book}. The categories replace the previous list in order. Recipes
+ * keep their assignments to categories that are still present.
  */
 @Data
 @NoArgsConstructor
@@ -31,7 +32,8 @@ public class UpdateRecipeBookRequestDto {
       message = "coverColor must be one of rose, burgundy, forest, navy, tan, charcoal")
   String coverColor;
 
-  @NotNull(message = "chapters must not be null")
-  @Size(max = MAX_CHAPTERS, message = "a book has at most 20 chapters")
+  @JsonAlias("categories")
+  @NotNull(message = "categories must not be null")
+  @Size(max = MAX_CHAPTERS, message = "a book has at most 20 categories")
   List<@Valid @NotNull RecipeChapterRequestDto> chapters;
 }

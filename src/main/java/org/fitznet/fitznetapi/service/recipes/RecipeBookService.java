@@ -67,7 +67,7 @@ public class RecipeBookService {
 
   public RecipeBookDto update(String username, UpdateRecipeBookRequestDto request) {
     RecipeBook book = getOrCreate(username);
-    Set<String> existing = new HashSet<>(chapterIds(book));
+    Set<String> existing = new HashSet<>(categoryIds(book));
     Set<String> used = new HashSet<>(existing);
     Set<String> kept = new LinkedHashSet<>();
     List<RecipeChapter> chapters = new ArrayList<>();
@@ -75,7 +75,7 @@ public class RecipeBookService {
       String id = blankToNull(chapter.getId());
       if (id != null && existing.contains(id)) {
         if (!kept.add(id)) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate chapter id " + id);
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate category id " + id);
         }
       } else {
         id = newChapterId(used);
@@ -83,27 +83,14 @@ public class RecipeBookService {
       used.add(id);
       chapters.add(new RecipeChapter(id, chapter.getName().trim(), chapter.getTabColor()));
     }
-    Set<String> removed = new HashSet<>(existing);
-    removed.removeAll(kept);
-
     book.setTitle(request.getTitle().trim());
     book.setCoverColor(request.getCoverColor());
     book.setChapters(chapters);
     book.setUpdatedAt(now());
-    RecipeBook saved = books.save(book);
-    long moved = recipes.unsetChapter(username, removed);
-    if (!removed.isEmpty()) {
-      logger.info("Removed {} chapter(s) from book {}; {} recipe(s) moved to Unsorted", removed.size(), saved.getId(), moved);
-    }
-    return toDto(saved);
+    return toDto(books.save(book));
   }
 
-  /** Is {@code chapterId} one of the book's chapters? */
-  public static boolean hasChapter(RecipeBook book, String chapterId) {
-    return chapterIds(book).contains(chapterId);
-  }
-
-  private static List<String> chapterIds(RecipeBook book) {
+  static List<String> categoryIds(RecipeBook book) {
     return book.getChapters() == null
         ? List.of()
         : book.getChapters().stream().map(RecipeChapter::id).toList();
@@ -146,14 +133,14 @@ public class RecipeBookService {
   private static String newChapterId(Set<String> used) {
     String id;
     do {
-      id = UUID.randomUUID().toString().substring(0, 8);
+      id = UUID.randomUUID().toString();
     } while (used.contains(id));
     return id;
   }
 
   private RecipeBookDto toDto(RecipeBook book) {
-    Map<String, Long> counts = recipes.countByChapter(book.getOwnerUsername());
-    long total = counts.values().stream().mapToLong(Long::longValue).sum();
+    Map<String, Long> counts = recipes.countByCategory(book.getOwnerUsername());
+    long total = recipes.countByOwnerUsername(book.getOwnerUsername());
     List<RecipeChapterDto> chapters =
         book.getChapters() == null
             ? List.of()

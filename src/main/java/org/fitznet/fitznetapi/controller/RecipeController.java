@@ -43,8 +43,9 @@ public class RecipeController {
   public RecipeListDto listRecipes(
       @RequestParam(name = "ingredient", required = false) List<String> ingredient,
       @RequestParam(name = "q", required = false) String q,
+      @RequestParam(name = "categoryId", required = false) String categoryId,
       @RequestParam(name = "chapterId", required = false) String chapterId) {
-    return recipeService.list(currentUsername(), ingredient, q, chapterId);
+    return recipeService.list(currentUsername(), ingredient, q, categoryId == null ? chapterId : categoryId);
   }
 
   /** The back-of-book index: every ingredient name with the recipes using it, A to Z. */

@@ -24,6 +24,7 @@ import java.util.Base64;
 import java.util.List;
 import javax.imageio.ImageIO;
 import org.fitznet.fitznetapi.config.EmbeddedMongoTestConfiguration;
+import org.fitznet.fitznetapi.model.Recipe;
 import org.fitznet.fitznetapi.model.RecipeImage;
 import org.fitznet.fitznetapi.repository.RecipeBookRepository;
 import org.fitznet.fitznetapi.repository.RecipeImageRepository;
@@ -44,6 +45,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The Lori-Net recipe book API over MockMvc and embedded Mongo: permissions, per-user isolation,
@@ -228,6 +230,49 @@ class RecipeIntegrationTest {
     assertFalse(chapter.path("id").asText().isBlank());
     assertFalse(chapter.path("tabColor").asText().isBlank());
     assertEquals(0, chapter.path("recipeCount").asLong());
+  }
+
+  @Test
+  void shouldPreserveLegacyAndMultipleAssignmentsAsCategoriesAreDeleted() throws Exception {
+    JsonNode book = ok(get("/recipe-book"), alice, null);
+    JsonNode breakfast = book.path("categories").get(0);
+    JsonNode mains = book.path("categories").get(2);
+    String breakfastId = breakfast.path("id").asText();
+    String mainsId = mains.path("id").asText();
+    String legacyId = createRecipe(alice, "Legacy toast", breakfastId, "bread");
+    Recipe legacy = recipes.findById(legacyId).orElseThrow();
+    legacy.setCategoryIds(null);
+    recipes.save(legacy);
+
+    var body = (ObjectNode)
+        MAPPER.readTree(recipeJson("Brunch", null, null, List.of("eggs")));
+    body.putArray("categoryIds").add(breakfastId).add(mainsId);
+    JsonNode created = ok(post("/recipes"), alice, body.toString());
+    String id = created.path("id").asText();
+    assertEquals(body.path("categoryIds"), created.path("categoryIds"));
+    assertEquals(List.of(id, legacyId), ids(ok(get("/recipes").param("categoryId", breakfastId), alice, null)));
+    assertEquals(List.of(id), ids(ok(get("/recipes").param("categoryId", mainsId), alice, null)));
+
+    JsonNode counts = ok(get("/recipe-book"), alice, null);
+    assertEquals(2, counts.path("recipeCount").asLong());
+    assertEquals(2, counts.path("categories").get(0).path("recipeCount").asLong());
+    assertEquals(1, counts.path("categories").get(2).path("recipeCount").asLong());
+
+    var settings = MAPPER.createObjectNode().put("title", "My book").put("coverColor", "rose");
+    var categories = settings.putArray("categories");
+    categories.addObject().put("id", mainsId).put("name", "Mains").put("tabColor", "rose");
+    categories.addObject().put("name", "Picnic").put("tabColor", "sage");
+    JsonNode updated = ok(put("/recipe-book"), alice, settings.toString());
+    assertEquals("Picnic", updated.path("categories").get(1).path("name").asText());
+    assertEquals(mainsId, ok(get("/recipes/" + id), alice, null).path("categoryIds").get(0).asText());
+    assertEquals(1, ok(get("/recipes/" + id), alice, null).path("categoryIds").size());
+    assertEquals(List.of(legacyId), ids(ok(get("/recipes").param("categoryId", "uncategorized"), alice, null)));
+    assertTrue(ids(ok(get("/recipes").param("categoryId", breakfastId), alice, null)).isEmpty());
+    call(post("/recipes"), alice, body.toString()).andExpect(status().isBadRequest());
+
+    body.putArray("categoryIds");
+    assertTrue(ok(put("/recipes/" + id), alice, body.toString()).path("categoryIds").isEmpty());
+    assertEquals(2, ids(ok(get("/recipes").param("categoryId", "uncategorized"), alice, null)).size());
   }
 
   @Test

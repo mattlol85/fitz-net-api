@@ -203,13 +203,14 @@ class RecipeServiceTest {
 
   @Test
   void shouldNormalizeSearchIngredientsAndBlankFilters() {
-    when(recipes.search(eq("alice"), any(), any(), any(), eq(RecipeService.MAX_RESULTS)))
+    when(books.getOrCreate("alice")).thenReturn(book);
+    when(recipes.search(eq("alice"), any(), any(), any(), any(), eq(RecipeService.MAX_RESULTS)))
         .thenReturn(List.of());
 
     service.list("alice", List.of("Eggs", " FLOUR ", "eggs", "  "), "  ", "");
 
-    verify(recipes).search("alice", List.of("egg", "flour"), null, null, RecipeService.MAX_RESULTS);
-    verify(recipes, never()).countMatching(any(), any(), any(), any());
+    verify(recipes).search("alice", List.of("egg", "flour"), null, null, List.of("ch1"), RecipeService.MAX_RESULTS);
+    verify(recipes, never()).countMatching(any(), any(), any(), any(), any());
   }
 
   @Test
