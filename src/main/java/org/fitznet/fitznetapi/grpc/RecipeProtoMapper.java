@@ -47,7 +47,10 @@ final class RecipeProtoMapper {
     ifPresent(dto.title(), b::setTitle);
     ifPresent(dto.coverColor(), b::setCoverColor);
     ifPresent(dto.createdAt(), at -> b.setCreatedAt(ProtoMapper.toProto(at)));
-    dto.chapters().forEach(c -> b.addChapters(toProto(c)));
+    dto.categories().forEach(c -> {
+      RecipeChapter category = toProto(c);
+      b.addCategories(category).addChapters(category);
+    });
     return b.build();
   }
 
@@ -61,7 +64,7 @@ final class RecipeProtoMapper {
 
   static UpdateRecipeBookRequestDto fromProto(UpdateRecipeBookRequest request) {
     List<RecipeChapterRequestDto> chapters =
-        request.getChaptersList().stream()
+        (request.getCategoriesCount() > 0 ? request.getCategoriesList() : request.getChaptersList()).stream()
             .map(
                 c ->
                     new RecipeChapterRequestDto(
@@ -73,7 +76,9 @@ final class RecipeProtoMapper {
   // ---- recipes -----------------------------------------------------------------------------
 
   static RecipeSummary toProto(RecipeSummaryDto dto) {
-    RecipeSummary.Builder b = RecipeSummary.newBuilder().addAllIngredientNames(dto.ingredientNames());
+    RecipeSummary.Builder b = RecipeSummary.newBuilder()
+        .addAllIngredientNames(dto.ingredientNames())
+        .addAllCategoryIds(dto.categoryIds());
     ifPresent(dto.id(), b::setId);
     ifPresent(dto.title(), b::setTitle);
     ifPresent(dto.chapterId(), b::setChapterId);
@@ -95,6 +100,7 @@ final class RecipeProtoMapper {
     Recipe.Builder b =
         Recipe.newBuilder()
             .addAllIngredientNames(dto.ingredientNames())
+            .addAllCategoryIds(dto.categoryIds())
             .addAllInstructions(dto.instructions());
     ifPresent(dto.id(), b::setId);
     ifPresent(dto.title(), b::setTitle);
@@ -137,7 +143,8 @@ final class RecipeProtoMapper {
         input.hasCookMinutes() ? input.getCookMinutes() : null,
         ingredients,
         List.copyOf(input.getInstructionsList()),
-        optional(input.hasImageId(), input.getImageId()));
+        optional(input.hasImageId(), input.getImageId()),
+        input.hasCategories() ? input.getCategories().getIdsList() : null);
   }
 
   /** A missing {@code recipe} body is the gRPC form of a null JSON body. */

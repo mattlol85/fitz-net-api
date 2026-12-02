@@ -17,4 +17,5 @@ public record RecipeDto(
     Instant createdAt,
     List<RecipeIngredientDto> ingredients,
     List<String> instructions,
-    Instant updatedAt) {}
+    Instant updatedAt,
+    List<String> categoryIds) {}

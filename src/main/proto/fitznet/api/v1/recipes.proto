@@ -19,7 +19,7 @@ service RecipeBookService {
 }
 
 service RecipeService {
-  // GET /recipes?ingredient=&ingredient=&q=&chapterId=
+  // GET /recipes?ingredient=&ingredient=&q=&categoryId=
   rpc ListRecipes(ListRecipesRequest) returns (ListRecipesResponse);
   // GET /recipes/ingredients
   rpc GetIngredientIndex(GetIngredientIndexRequest) returns (IngredientIndex);
@@ -54,10 +54,11 @@ message RecipeBook {
   string title = 2;
   string cover_color = 3;
   // In book order.
-  repeated RecipeChapter chapters = 4;
+  repeated RecipeChapter chapters = 4 [deprecated = true];
   // Every recipe, including Unsorted ones.
   int64 recipe_count = 5;
   google.protobuf.Timestamp created_at = 6;
+  repeated RecipeChapter categories = 7;
 }
 
 message GetRecipeBookRequest {}
@@ -73,8 +74,9 @@ message UpdateRecipeBookRequest {
   string title = 1;
   // rose, burgundy, forest, navy, tan or charcoal
   string cover_color = 2;
-  // Replaces the whole chapter list; recipes of a removed chapter move to Unsorted.
-  repeated RecipeChapterInput chapters = 3;
+  repeated RecipeChapterInput chapters = 3 [deprecated = true];
+  // Replaces the category list. Recipes keep memberships in the remaining categories.
+  repeated RecipeChapterInput categories = 4;
 }
 
 // ---- recipes ---------------------------------------------------------------------------------
@@ -89,8 +91,7 @@ message RecipeIngredient {
 message RecipeSummary {
   string id = 1;
   string title = 2;
-  // Absent: Unsorted.
-  optional string chapter_id = 3;
+  optional string chapter_id = 3 [deprecated = true];
   optional string image_id = 4;
   optional int32 servings = 5;
   optional int32 prep_minutes = 6;
@@ -98,12 +99,13 @@ message RecipeSummary {
   repeated string ingredient_names = 8;
   // The date added; never changes.
   google.protobuf.Timestamp created_at = 9;
+  repeated string category_ids = 10;
 }
 
 message Recipe {
   string id = 1;
   string title = 2;
-  optional string chapter_id = 3;
+  optional string chapter_id = 3 [deprecated = true];
   optional string image_id = 4;
   optional int32 servings = 5;
   optional int32 prep_minutes = 6;
@@ -113,6 +115,7 @@ message Recipe {
   repeated RecipeIngredient ingredients = 10;
   repeated string instructions = 11;
   google.protobuf.Timestamp updated_at = 12;
+  repeated string category_ids = 13;
 }
 
 message ListRecipesRequest {
@@ -120,7 +123,8 @@ message ListRecipesRequest {
   repeated string ingredients = 1;
   // Case-insensitive literal match on the title.
   optional string q = 2;
-  optional string chapter_id = 3;
+  optional string chapter_id = 3 [deprecated = true];
+  optional string category_id = 4;
 }
 
 message ListRecipesResponse {
@@ -153,13 +157,19 @@ message GetRecipeRequest {
 // Body of CreateRecipe and UpdateRecipe (REST RecipeRequestDto).
 message RecipeInput {
   string title = 1;
-  optional string chapter_id = 2;
+  optional string chapter_id = 2 [deprecated = true];
   optional int32 servings = 3;
   optional int32 prep_minutes = 4;
   optional int32 cook_minutes = 5;
   repeated RecipeIngredient ingredients = 6;
   repeated string instructions = 7;
   optional string image_id = 8;
+  // A present, empty message clears all assignments.
+  RecipeCategorySelection categories = 9;
+}
+
+message RecipeCategorySelection {
+  repeated string ids = 1;
 }
 
 message CreateRecipeRequest {

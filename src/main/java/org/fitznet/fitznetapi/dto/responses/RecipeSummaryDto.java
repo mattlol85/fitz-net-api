@@ -13,4 +13,5 @@ public record RecipeSummaryDto(
     Integer prepMinutes,
     Integer cookMinutes,
     List<String> ingredientNames,
-    Instant createdAt) {}
+    Instant createdAt,
+    List<String> categoryIds) {}

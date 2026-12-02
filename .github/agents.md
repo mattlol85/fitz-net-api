@@ -128,17 +128,18 @@ All need `LORINET_ACCESS` or `ADMIN` (ADMIN gets the feature, but only their own
 
 | Method | Path | Request | Response |
 |---|---|---|---|
-| GET | `/recipe-book` | — | `RecipeBookDto { id, title, coverColor, chapters[{ id, name, tabColor, recipeCount }], recipeCount, createdAt }` (created with 7 default chapters on first call) |
-| PUT | `/recipe-book` | `UpdateRecipeBookRequestDto { title (≤60), coverColor (rose\|burgundy\|forest\|navy\|tan\|charcoal), chapters[{ id?, name (≤40), tabColor }] (≤20) }` | `RecipeBookDto` (replaces the chapter list; recipes of removed chapters move to Unsorted, `chapterId` unset) |
-| GET | `/recipes?ingredient=&ingredient=&q=&chapterId=` | — | `RecipeListDto { items[RecipeSummaryDto { id, title, chapterId, imageId, servings, prepMinutes, cookMinutes, ingredientNames, createdAt }], total }` newest first, ≤500; ingredients ANDed, plural/case folded |
+| GET | `/recipe-book` | — | `RecipeBookDto { id, title, coverColor, categories[{ id, name, tabColor, recipeCount }], recipeCount, createdAt }` (created with seven default categories on first call) |
+| PUT | `/recipe-book` | `UpdateRecipeBookRequestDto { title (≤60), coverColor (rose\|burgundy\|forest\|navy\|tan\|charcoal), categories[{ id?, name (≤40), tabColor }] (≤20) }` | `RecipeBookDto` (replaces the category list and removes deleted memberships) |
+| GET | `/recipes?ingredient=&ingredient=&q=&categoryId=` | Use `categoryId=uncategorized` for recipes with no current categories | `RecipeListDto { items[RecipeSummaryDto { id, title, categoryIds, imageId, servings, prepMinutes, cookMinutes, ingredientNames, createdAt }], total }` newest first, ≤500. Ingredients are ANDed and plural/case folded. |
 | GET | `/recipes/ingredients` | — | `IngredientIndexDto { entries[{ name, recipes[{ id, title }] }] }` A–Z |
 | GET | `/recipes/{id}` | — | `RecipeDto` (summary + `ingredients[{ quantity, unit, name, note }]`, `instructions[]`, `updatedAt`) |
-| POST / PUT | `/recipes`, `/recipes/{id}` | `RecipeRequestDto { title (≤120), chapterId?, servings? (1–100), prepMinutes?/cookMinutes? (0–1440), ingredients (1–100), instructions (1–50, ≤2000 each), imageId? }` | `RecipeDto` (`createdAt` = date added, never changes) |
+| POST / PUT | `/recipes`, `/recipes/{id}` | `RecipeRequestDto { title (≤120), categoryIds (0–20), servings? (1–100), prepMinutes?/cookMinutes? (0–1440), ingredients (1–100), instructions (1–50, ≤2000 each), imageId? }` | `RecipeDto` (`createdAt` = date added and never changes) |
 | DELETE | `/recipes/{id}` | — | `DeleteRecipeResponseDto { id, deleted }` (also deletes the photo) |
 | POST | `/recipe-images` | `UploadRecipeImageRequestDto { mimeType, dataBase64 }` png/jpeg/webp, magic number checked, ≤ `recipes.max-image-bytes` (2 MiB) | `RecipeImageDto { id, mimeType, sizeBytes, width, height, createdAt }` |
 | GET | `/recipe-images/{id}` | — | raw bytes, owner only, `Cache-Control: private, max-age=31536000, immutable` |
 
-- Collections: `recipe_books` (unique `owner_unique`), `recipes` (`owner_created`, `owner_ingredient_terms`, `owner_chapter`), `recipe_images` (`expires_at_ttl`, `recipe`); created by `RecipeIndexInitializer`.
+- `RecipeIndexInitializer` creates the recipe indexes, including `owner_category_ids` for category searches.
+- The book's category list determines which assignments are active. Legacy single-category records are read as one assignment, and removed category IDs are ignored until the recipe is next saved. Existing REST and gRPC fields remain available for older clients.
 - `IngredientNormalizer` derives `ingredientNames` (index) and `ingredientTerms` (search) on every write; search input goes through the same normalizer.
 - An upload is unclaimed until a recipe saves it as `imageId` (TTL `recipes.image-upload-ttl`, 1 h); replacing or removing a photo deletes the old image.
 - Shared with Matt-GPT attachments, nothing else: `service/images/ImageUploadValidator` + `ImageFormat`, `util/HttpCaching`, `dto/responses/ImageContentDto`. Recipe code never imports `service/ai`, `Ai*` models or AI DTOs.

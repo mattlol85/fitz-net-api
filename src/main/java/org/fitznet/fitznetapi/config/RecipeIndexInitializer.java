@@ -64,6 +64,13 @@ public class RecipeIndexInitializer implements ApplicationRunner {
                 .on("chapterId", Sort.Direction.ASC)
                 .named("owner_chapter"));
     mongoTemplate
+        .indexOps(Recipe.class)
+        .createIndex(
+            new Index()
+                .on("ownerUsername", Sort.Direction.ASC)
+                .on("categoryIds", Sort.Direction.ASC)
+                .named("owner_category_ids"));
+    mongoTemplate
         .indexOps(RecipeImage.class)
         .createIndex(
             new Index()

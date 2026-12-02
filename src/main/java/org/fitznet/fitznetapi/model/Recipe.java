@@ -30,8 +30,9 @@ public class Recipe {
   /** Denormalized from the book; scopes every query. */
   String ownerUsername;
   String bookId;
-  /** Null: the "Unsorted" chapter at the back of the book. */
+  /** Single assignment in older documents. */
   String chapterId;
+  List<String> categoryIds;
   String title;
   Integer servings;
   Integer prepMinutes;
