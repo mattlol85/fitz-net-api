@@ -330,5 +330,42 @@ class JwtAuthenticationFilterTest {
     jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
     verify(filterChain, times(1)).doFilter(request, response);
   }
-}
 
+  @Test
+  void shouldRejectTokenWhileUserMustChangePassword() throws ServletException, IOException {
+    request.addHeader("Authorization", "Bearer valid.jwt.token");
+    when(jwtUtil.extractUsername("valid.jwt.token")).thenReturn("testuser");
+    when(jwtUtil.validateToken("valid.jwt.token")).thenReturn(true);
+    when(userService.readByUsername("testuser"))
+        .thenReturn(
+            org.fitznet.fitznetapi.model.User.builder()
+                .username("testuser")
+                .mustChangePassword(true)
+                .sessionVersion(1)
+                .build());
+    when(jwtUtil.extractSessionVersion("valid.jwt.token")).thenReturn(1);
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertNull(SecurityContextHolder.getContext().getAuthentication());
+    verify(filterChain).doFilter(request, response);
+  }
+
+  @Test
+  void shouldRejectTokenIssuedBeforePasswordReset() throws ServletException, IOException {
+    request.addHeader("Authorization", "Bearer old.jwt.token");
+    when(jwtUtil.extractUsername("old.jwt.token")).thenReturn("testuser");
+    when(jwtUtil.validateToken("old.jwt.token")).thenReturn(true);
+    when(userService.readByUsername("testuser"))
+        .thenReturn(
+            org.fitznet.fitznetapi.model.User.builder()
+                .username("testuser")
+                .sessionVersion(1)
+                .build());
+    when(jwtUtil.extractSessionVersion("old.jwt.token")).thenReturn(0);
+
+    jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+    assertNull(SecurityContextHolder.getContext().getAuthentication());
+  }
+}

@@ -65,7 +65,7 @@ public class SecurityConfig {
             auth ->
                 auth.requestMatchers(HttpMethod.OPTIONS, "/**")
                     .permitAll()
-                    .requestMatchers("/user/create", "/user/login", "/user/logout")
+                    .requestMatchers("/user/create", "/user/login", "/user/logout", "/user/change-password")
                     .permitAll()
                     .requestMatchers(
                         "/actuator/health",

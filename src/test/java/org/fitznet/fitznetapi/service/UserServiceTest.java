@@ -309,4 +309,56 @@ class UserServiceTest {
     assertNotNull(timer);
     assertEquals(expectedCount, timer.count());
   }
+
+  @Test
+  void shouldResetPasswordToHashedTemporaryPassword() {
+    when(passwordEncoder.encode(any())).thenReturn("hashed-temp");
+    when(userRepository.resetPassword("alice", "hashed-temp"))
+        .thenReturn(User.builder().username("alice").mustChangePassword(true).build());
+
+    String temporary = userService.resetPassword("Alice");
+
+    assertNotNull(temporary);
+    assertTrue(temporary.matches("[a-zA-Z2-9]{4}-[a-zA-Z2-9]{4}-[a-zA-Z2-9]{4}"), temporary);
+    verify(passwordEncoder).encode(temporary);
+    verify(userRepository).resetPassword("alice", "hashed-temp");
+    assertCounterCount(
+        "fitznet.user.operations", 1.0, "operation", "password_reset", "result", "success");
+  }
+
+  @Test
+  void shouldReturnNullWhenResettingUnknownUser() {
+    when(passwordEncoder.encode(any())).thenReturn("hashed-temp");
+    when(userRepository.resetPassword("ghost", "hashed-temp")).thenReturn(null);
+
+    assertNull(userService.resetPassword("ghost"));
+  }
+
+  @Test
+  void shouldGenerateDifferentTemporaryPasswords() {
+    assertFalse(
+        UserService.generateTemporaryPassword().equals(UserService.generateTemporaryPassword()));
+  }
+
+  @Test
+  void shouldChangePasswordWhenCurrentPasswordMatches() {
+    User stored = User.builder().username("alice").password("hashed-temp").mustChangePassword(true).build();
+    User updated = User.builder().username("alice").password("hashed-new").build();
+    when(userRepository.findByUsername("alice")).thenReturn(stored);
+    when(passwordEncoder.matches("temp", "hashed-temp")).thenReturn(true);
+    when(passwordEncoder.encode("newPassword1")).thenReturn("hashed-new");
+    when(userRepository.completePasswordChange("alice", "hashed-new")).thenReturn(updated);
+
+    assertEquals(updated, userService.changePassword("ALICE", "temp", "newPassword1"));
+  }
+
+  @Test
+  void shouldNotChangePasswordWhenCurrentPasswordIsWrong() {
+    when(userRepository.findByUsername("alice"))
+        .thenReturn(User.builder().username("alice").password("hashed-temp").build());
+    when(passwordEncoder.matches("wrong", "hashed-temp")).thenReturn(false);
+
+    assertNull(userService.changePassword("alice", "wrong", "newPassword1"));
+    verify(userRepository, times(0)).completePasswordChange(any(), any());
+  }
 }

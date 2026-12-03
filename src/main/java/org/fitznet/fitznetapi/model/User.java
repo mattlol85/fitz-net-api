@@ -37,4 +37,25 @@ public class User {
 
   /** Granted {@link Permission} names. Missing in legacy documents, so treat null as empty. */
   @Builder.Default Set<String> permissions = new HashSet<>();
+
+  /**
+   * Set when an admin resets the password: the user must choose a new one before they can sign in.
+   * Missing in legacy documents, so treat null as false.
+   */
+  Boolean mustChangePassword;
+
+  /**
+   * Bumped by an admin password reset. Every JWT carries the value it was issued with, and one that
+   * no longer matches is refused, so a reset ends every session the user already had. Null (legacy
+   * documents and users never reset) counts as 0.
+   */
+  Integer sessionVersion;
+
+  public boolean requiresPasswordChange() {
+    return Boolean.TRUE.equals(mustChangePassword);
+  }
+
+  public int currentSessionVersion() {
+    return sessionVersion == null ? 0 : sessionVersion;
+  }
 }

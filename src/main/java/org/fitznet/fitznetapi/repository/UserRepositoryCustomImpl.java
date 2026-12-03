@@ -94,6 +94,22 @@ public class UserRepositoryCustomImpl implements UserRepositoryCustom {
   }
 
   @Override
+  public User resetPassword(String username, String passwordHash) {
+    return modifyByUsername(
+        username,
+        new Update()
+            .set("password", passwordHash)
+            .set("mustChangePassword", true)
+            .inc("sessionVersion", 1));
+  }
+
+  @Override
+  public User completePasswordChange(String username, String passwordHash) {
+    return modifyByUsername(
+        username, new Update().set("password", passwordHash).unset("mustChangePassword"));
+  }
+
+  @Override
   public void removePermissionFromAll(String permission) {
     mongoTemplate.updateMulti(
         new Query(Criteria.where("permissions").is(permission)),

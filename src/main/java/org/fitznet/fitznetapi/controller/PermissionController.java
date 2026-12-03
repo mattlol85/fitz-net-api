@@ -6,6 +6,7 @@ import java.util.Set;
 import org.fitznet.fitznetapi.config.AdminApiKeyFilter;
 import org.fitznet.fitznetapi.dto.requests.CreatePermissionRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdatePermissionsRequestDto;
+import org.fitznet.fitznetapi.dto.responses.PasswordResetResponseDto;
 import org.fitznet.fitznetapi.dto.responses.UserPermissionsResponseDto;
 import org.fitznet.fitznetapi.dto.responses.UserResponseDto;
 import org.fitznet.fitznetapi.model.PermissionDefinition;
@@ -108,6 +109,20 @@ public class PermissionController {
     log.info("Revoking {} from {} (by {})", permission, username, caller());
     guardSelfAdminRemoval(username, !Permissions.ADMIN.equals(permission));
     return toResponse(requireUser(userService.removePermission(username, permission)));
+  }
+
+  /**
+   * Replaces the user's password with a generated temporary one, shown only in this response. Their
+   * existing sessions end, and their next sign-in asks them to choose a new password.
+   */
+  @PostMapping("/users/{username}/password-reset")
+  public PasswordResetResponseDto resetPassword(@PathVariable String username) {
+    log.info("Resetting password for {} (by {})", username, caller());
+    String temporaryPassword = userService.resetPassword(username);
+    if (temporaryPassword == null) {
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found");
+    }
+    return new PasswordResetResponseDto(UsernameNormalizer.normalize(username), temporaryPassword);
   }
 
   /** JWT admins cannot strip their own ADMIN permission; the API key is exempt (no lockout). */

@@ -226,5 +226,24 @@ class JwtUtilTest {
 
         util.validateSecret(); // must not throw
     }
-}
 
+    @Test
+    void shouldCarrySessionVersionInToken() {
+        String token = jwtUtil.generateToken(testUsername, java.util.List.of(), 3);
+
+        assertEquals(3, jwtUtil.extractSessionVersion(token));
+    }
+
+    @Test
+    void shouldTreatTokenWithoutSessionVersionAsVersionZero() {
+        String token = io.jsonwebtoken.Jwts.builder()
+                .subject(testUsername)
+                .expiration(new java.util.Date(System.currentTimeMillis() + 60_000))
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                        "testSecretKeyForJwtTokenGenerationInTestEnvironmentOnly"
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .compact();
+
+        assertEquals(0, jwtUtil.extractSessionVersion(token));
+    }
+}

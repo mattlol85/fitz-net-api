@@ -37,7 +37,7 @@ Spring Boot 4.1 REST API — the backend for Fitz-Net. Provides user management 
 - Endpoints are prefixed `/user/` (e.g. `/user/create`, `/user/login`)
 - Auth: JWT Bearer token — `JwtAuthenticationFilter` puts username into `SecurityContextHolder`
 - Authenticated endpoints: call `SecurityContextHolder.getContext().getAuthentication().getName()` to get current user
-- **Public endpoints:** `/user/create`, `/user/login`, `/actuator/health`, `/actuator/info`
+- **Public endpoints:** `/user/create`, `/user/login`, `/user/logout`, `/user/change-password`, `/actuator/health`, `/actuator/info`
 - All other endpoints require a valid JWT — add to `SecurityConfig.permitAll()` when making a new public endpoint
 - Passwords hashed with BCrypt via `PasswordEncoder`
 - Unit tests: Mockito (`@Mock`, `@InjectMocks`); integration tests: Flapdoodle embedded MongoDB
@@ -75,7 +75,9 @@ Spring Boot 4.1 REST API — the backend for Fitz-Net. Provides user management 
 | Method | Path | Auth | Request Body | Response |
 |---|---|---|---|---|
 | POST | `/user/create` | Public | `UserDTO { username, email, password }` | `User` |
-| POST | `/user/login` | Public | `LoginRequestDto { username, password }` | `LoginResponseDto { success, message, username, email, token }` |
+| POST | `/user/login` | Public | `LoginRequestDto { username, password }` | `LoginResponseDto { success, message, username, email, token, boardColor, permissions, passwordChangeRequired }` (after an admin reset: HTTP 200, `success: false`, `passwordChangeRequired: true`, no token, no cookie) |
+| POST | `/user/change-password` | Public | `ChangePasswordRequestDto { username, currentPassword, newPassword }` | `LoginResponseDto` + session cookie (signs in; 401 wrong current password, 400 new password < 8 chars or unchanged) |
+| POST | `/admin/users/{username}/password-reset` | ADMIN | — | `PasswordResetResponseDto { username, temporaryPassword }` (the only time the temporary password is shown; 404 unknown user) |
 | POST | `/user/read` | JWT | `String username` | `User` |
 | GET | `/user/readAll` | JWT | — | `List<User>` |
 | PUT | `/user/update` | JWT | `UpdateProfileRequestDto { username, email, password }` | `UpdateProfileResponseDto { success, message, username, email }` |
@@ -146,6 +148,8 @@ All need `LORINET_ACCESS` or `ADMIN` (ADMIN gets the feature, but only their own
 - New repositories must be `@RepositoryRestResource(exported = false)` (`spring-boot-starter-data-rest` would publish them otherwise).
 
 **Usernames are case-insensitive and stored lowercase.** Input is trimmed and lowercased before lookup, so `ZMat` and `zmat` are the same account. Login, reads, updates and deletes accept any casing; responses return the stored lowercase name.
+
+**Admin password reset.** `POST /admin/users/{username}/password-reset` stores a generated temporary password, sets `User.mustChangePassword` and bumps `User.sessionVersion`. Every JWT carries the `sv` claim it was issued with (absent = 0), and `JwtAuthenticationFilter` refuses a token whose `sv` no longer matches or whose user still owes a new password, so the reset ends every existing session (REST and gRPC; the live-board STOMP CONNECT only checks the signature). `UserResponseDto.passwordChangeRequired` shows a pending reset in the admin list.
 
 **HTTP 409 means the username is already taken** (for example, on `POST /user/create` or a rename that matches another user's name ignoring case).
 

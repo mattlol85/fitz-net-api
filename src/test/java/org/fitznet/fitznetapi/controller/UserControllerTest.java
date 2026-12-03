@@ -1,5 +1,7 @@
 package org.fitznet.fitznetapi.controller;
 
+import static org.mockito.ArgumentMatchers.anyInt;
+import org.fitznet.fitznetapi.dto.requests.ChangePasswordRequestDto;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -234,7 +236,7 @@ class UserControllerTest {
 
     when(userService.verifyPassword("mattlol85", "testPassword123")).thenReturn(true);
     when(userService.readByUsername("mattlol85")).thenReturn(user);
-    when(jwtUtil.generateToken(eq("mattlol85"), any())).thenReturn("mock-jwt-token");
+    when(jwtUtil.generateToken(eq("mattlol85"), any(), eq(0))).thenReturn("mock-jwt-token");
 
     LoginResponseDto response = userController.login(loginRequest);
 
@@ -244,7 +246,7 @@ class UserControllerTest {
     assertEquals("test@example.com", response.getEmail());
     assertEquals("mock-jwt-token", response.getToken());
     verify(userService, times(1)).verifyPassword("mattlol85", "testPassword123");
-    verify(jwtUtil, times(1)).generateToken(eq("mattlol85"), any());
+    verify(jwtUtil, times(1)).generateToken(eq("mattlol85"), any(), eq(0));
   }
 
   @Test
@@ -420,13 +422,13 @@ class UserControllerTest {
 
     when(userService.verifyPassword("MattLol85", "testPassword123")).thenReturn(true);
     when(userService.readByUsername("MattLol85")).thenReturn(user);
-    when(jwtUtil.generateToken(eq("mattlol85"), any())).thenReturn("mock-jwt-token");
+    when(jwtUtil.generateToken(eq("mattlol85"), any(), eq(0))).thenReturn("mock-jwt-token");
 
     LoginResponseDto response = userController.login(loginRequest);
 
     assertTrue(response.isSuccess());
     assertEquals("mattlol85", response.getUsername());
-    verify(jwtUtil, times(1)).generateToken(eq("mattlol85"), any());
+    verify(jwtUtil, times(1)).generateToken(eq("mattlol85"), any(), eq(0));
   }
 
   @Test
@@ -509,5 +511,70 @@ class UserControllerTest {
     assertEquals(false, response.getBody().get("success"));
     assertEquals("Username already taken", response.getBody().get("message"));
     assertEquals(409, response.getBody().get("status"));
+  }
+
+  @Test
+  void shouldNotIssueTokenWhenLoginNeedsPasswordChange() {
+    when(userService.verifyPassword("mattlol85", "temp-pass")).thenReturn(true);
+    when(userService.readByUsername("mattlol85"))
+        .thenReturn(User.builder().username("mattlol85").mustChangePassword(true).build());
+
+    LoginResponseDto response = userController.login(new LoginRequestDto("mattlol85", "temp-pass"));
+
+    assertFalse(response.isSuccess());
+    assertTrue(response.isPasswordChangeRequired());
+    assertEquals("mattlol85", response.getUsername());
+    assertNull(response.getToken());
+    verify(jwtUtil, never()).generateToken(any(), any(), anyInt());
+  }
+
+  @Test
+  void shouldSignInWithNewSessionVersionAfterChangingPassword() {
+    User updated =
+        User.builder().username("mattlol85").email("m@example.com").sessionVersion(2).build();
+    when(userService.changePassword("mattlol85", "temp-pass", "brandNew123")).thenReturn(updated);
+    when(jwtUtil.generateToken(eq("mattlol85"), any(), eq(2))).thenReturn("fresh-token");
+
+    LoginResponseDto response =
+        userController.changePassword(
+            new ChangePasswordRequestDto("mattlol85", "temp-pass", "brandNew123"));
+
+    assertTrue(response.isSuccess());
+    assertFalse(response.isPasswordChangeRequired());
+    assertEquals("fresh-token", response.getToken());
+  }
+
+  @Test
+  void shouldRejectChangePasswordWithWrongCurrentPassword() {
+    when(userService.changePassword("mattlol85", "nope", "brandNew123")).thenReturn(null);
+
+    ResponseStatusException ex =
+        assertThrows(
+            ResponseStatusException.class,
+            () ->
+                userController.changePassword(
+                    new ChangePasswordRequestDto("mattlol85", "nope", "brandNew123")));
+
+    assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
+  }
+
+  @Test
+  void shouldRejectShortOrUnchangedNewPassword() {
+    ResponseStatusException tooShort =
+        assertThrows(
+            ResponseStatusException.class,
+            () ->
+                userController.changePassword(
+                    new ChangePasswordRequestDto("mattlol85", "temp-pass", "short")));
+    ResponseStatusException unchanged =
+        assertThrows(
+            ResponseStatusException.class,
+            () ->
+                userController.changePassword(
+                    new ChangePasswordRequestDto("mattlol85", "samePassword", "samePassword")));
+
+    assertEquals(HttpStatus.BAD_REQUEST, tooShort.getStatusCode());
+    assertEquals(HttpStatus.BAD_REQUEST, unchanged.getStatusCode());
+    verify(userService, never()).changePassword(any(), any(), any());
   }
 }

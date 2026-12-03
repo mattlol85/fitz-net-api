@@ -10,6 +10,7 @@ import java.util.Map;
 import org.fitznet.fitznetapi.controller.PermissionController;
 import org.fitznet.fitznetapi.dto.requests.CreatePermissionRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdatePermissionsRequestDto;
+import org.fitznet.fitznetapi.dto.responses.PasswordResetResponseDto;
 import org.fitznet.fitznetapi.grpc.proto.CreatePermissionRequest;
 import org.fitznet.fitznetapi.grpc.proto.DeletePermissionRequest;
 import org.fitznet.fitznetapi.grpc.proto.DeletePermissionResponse;
@@ -20,6 +21,8 @@ import org.fitznet.fitznetapi.grpc.proto.ListUsersRequest;
 import org.fitznet.fitznetapi.grpc.proto.ListUsersResponse;
 import org.fitznet.fitznetapi.grpc.proto.Permission;
 import org.fitznet.fitznetapi.grpc.proto.PermissionServiceGrpc;
+import org.fitznet.fitznetapi.grpc.proto.ResetUserPasswordRequest;
+import org.fitznet.fitznetapi.grpc.proto.ResetUserPasswordResponse;
 import org.fitznet.fitznetapi.grpc.proto.SetUserPermissionsRequest;
 import org.fitznet.fitznetapi.grpc.proto.UserPermissionRequest;
 import org.fitznet.fitznetapi.grpc.proto.UserPermissions;
@@ -113,5 +116,18 @@ public class PermissionGrpcService extends PermissionServiceGrpc.PermissionServi
             permissionController.removePermission(
                 validator.required("username", request.getUsername()),
                 validator.required("permission", request.getPermission()))));
+  }
+
+  @Override
+  public void resetUserPassword(
+      ResetUserPasswordRequest request, StreamObserver<ResetUserPasswordResponse> observer) {
+    PasswordResetResponseDto reset =
+        permissionController.resetPassword(validator.required("username", request.getUsername()));
+    reply(
+        observer,
+        ResetUserPasswordResponse.newBuilder()
+            .setUsername(reset.getUsername())
+            .setTemporaryPassword(reset.getTemporaryPassword())
+            .build());
   }
 }

@@ -25,6 +25,9 @@ service PermissionService {
   rpc GrantUserPermission(UserPermissionRequest) returns (UserPermissions);
   // DELETE /admin/users/{username}/permissions/{permission}
   rpc RevokeUserPermission(UserPermissionRequest) returns (UserPermissions);
+  // POST /admin/users/{username}/password-reset - generates a temporary password (returned only
+  // here), ends the user's sessions and requires a new password at their next sign-in.
+  rpc ResetUserPassword(ResetUserPasswordRequest) returns (ResetUserPasswordResponse);
 }
 
 message Permission {
@@ -72,4 +75,13 @@ message SetUserPermissionsRequest {
 message UserPermissionRequest {
   string username = 1;
   string permission = 2;
+}
+
+message ResetUserPasswordRequest {
+  string username = 1;
+}
+
+message ResetUserPasswordResponse {
+  string username = 1;
+  string temporary_password = 2;
 }

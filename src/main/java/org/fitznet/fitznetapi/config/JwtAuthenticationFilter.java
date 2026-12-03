@@ -105,7 +105,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       // e.g. Mongo unavailable: leave the request unauthenticated so public endpoints still work
       log.warn("Could not load user {} during JWT authentication: {}", username, e.getMessage());
     }
-    if (user == null) {
+    if (user == null || !sessionStillValid(jwt, user)) {
       return null;
     }
     Set<String> granted = user.getPermissions() == null ? Set.of() : user.getPermissions();
@@ -117,5 +117,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     // Principal is the stored (canonical) username, not the raw token subject, so tokens
     // issued before usernames were normalized still resolve to a canonical name downstream.
     return new UsernamePasswordAuthenticationToken(user.getUsername(), null, authorities);
+  }
+
+  /**
+   * An admin password reset ends every session: tokens issued before the reset carry an older
+   * session version and are refused, and so is any token while a new password is still owed.
+   */
+  private boolean sessionStillValid(String jwt, User user) {
+    if (user.requiresPasswordChange()) {
+      log.debug("Rejecting JWT for {}: password change required", user.getUsername());
+      return false;
+    }
+    if (jwtUtil.extractSessionVersion(jwt) != user.currentSessionVersion()) {
+      log.debug("Rejecting JWT for {}: issued before a password reset", user.getUsername());
+      return false;
+    }
+    return true;
   }
 }
