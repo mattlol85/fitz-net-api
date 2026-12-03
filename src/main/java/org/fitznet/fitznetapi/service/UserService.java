@@ -1,6 +1,7 @@
 package org.fitznet.fitznetapi.service;
 
 import io.micrometer.core.instrument.Timer;
+import java.security.SecureRandom;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -18,6 +19,14 @@ import org.springframework.stereotype.Service;
 @Slf4j
 @Service
 public class UserService {
+
+  /** No 0/O, 1/l/I: the admin reads the temporary password out to the user. */
+  private static final String TEMP_PASSWORD_ALPHABET =
+      "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  private static final int TEMP_PASSWORD_GROUPS = 3;
+  private static final int TEMP_PASSWORD_GROUP_LENGTH = 4;
+  private static final SecureRandom RANDOM = new SecureRandom();
 
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
@@ -125,6 +134,70 @@ public class UserService {
       fitzNetMetrics.recordUserOperation("login", "error", sample);
       throw ex;
     }
+  }
+
+  /**
+   * Admin reset: replaces the password with a generated temporary one, requires a change at next
+   * sign-in and invalidates every JWT issued so far. Returns the temporary password (stored only as
+   * a hash), or null when the user does not exist.
+   */
+  public String resetPassword(String username) {
+    Timer.Sample sample = fitzNetMetrics.startSample();
+    try {
+      String normalized = UsernameNormalizer.normalize(username);
+      String temporaryPassword = generateTemporaryPassword();
+      User user =
+          userRepository.resetPassword(normalized, passwordEncoder.encode(temporaryPassword));
+      fitzNetMetrics.recordUserOperation(
+          "password_reset", user == null ? "not_found" : "success", sample);
+      if (user == null) {
+        return null;
+      }
+      log.info("Password reset for user: {}", normalized);
+      return temporaryPassword;
+    } catch (RuntimeException ex) {
+      fitzNetMetrics.recordUserOperation("password_reset", "error", sample);
+      throw ex;
+    }
+  }
+
+  /**
+   * Sets a new password after checking the current one, and clears the change-required flag.
+   * Returns the updated user, or null when the username or current password is wrong.
+   */
+  public User changePassword(String username, String currentPassword, String newPassword) {
+    Timer.Sample sample = fitzNetMetrics.startSample();
+    try {
+      String normalized = UsernameNormalizer.normalize(username);
+      User user = userRepository.findByUsername(normalized);
+      if (user == null || !passwordEncoder.matches(currentPassword, user.getPassword())) {
+        fitzNetMetrics.recordUserOperation("change_password", "invalid_credentials", sample);
+        return null;
+      }
+      User updated =
+          userRepository.completePasswordChange(normalized, passwordEncoder.encode(newPassword));
+      fitzNetMetrics.recordUserOperation(
+          "change_password", updated == null ? "not_found" : "success", sample);
+      log.info("Password changed for user: {}", normalized);
+      return updated;
+    } catch (RuntimeException ex) {
+      fitzNetMetrics.recordUserOperation("change_password", "error", sample);
+      throw ex;
+    }
+  }
+
+  static String generateTemporaryPassword() {
+    StringBuilder password = new StringBuilder();
+    for (int group = 0; group < TEMP_PASSWORD_GROUPS; group++) {
+      if (group > 0) {
+        password.append('-');
+      }
+      for (int i = 0; i < TEMP_PASSWORD_GROUP_LENGTH; i++) {
+        password.append(
+            TEMP_PASSWORD_ALPHABET.charAt(RANDOM.nextInt(TEMP_PASSWORD_ALPHABET.length())));
+      }
+    }
+    return password.toString();
   }
 
   public User setPermissions(String username, Collection<String> permissions) {

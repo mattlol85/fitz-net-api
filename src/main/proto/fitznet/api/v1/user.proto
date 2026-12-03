@@ -1,6 +1,7 @@
 syntax = "proto3";
 
-// gRPC equivalents of UserController (/user/*). Same rules as REST: Login and CreateUser are public,
+// gRPC equivalents of UserController (/user/*). Same rules as REST: Login, Logout, ChangePassword and
+// CreateUser are public,
 // everything else needs "authorization: Bearer <jwt>" (or "x-admin-key") metadata.
 package fitznet.api.v1;
 
@@ -27,6 +28,9 @@ service UserService {
   // POST /user/logout - acknowledges logout. gRPC clients hold no browser cookie, so they discard
   // their own JWT; the session cookie is only cleared on the REST response.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // POST /user/change-password - public. Checks the current (e.g. temporary) password, sets the new
+  // one, clears password_change_required and signs in (the response carries a token).
+  rpc ChangePassword(ChangePasswordRequest) returns (LoginResponse);
 }
 
 message User {
@@ -35,6 +39,8 @@ message User {
   optional string email = 3;
   optional string board_color = 4;
   repeated string permissions = 5;
+  // An admin reset the password and the user has not chosen a new one yet.
+  bool password_change_required = 6;
 }
 
 message CreateUserRequest {
@@ -101,6 +107,15 @@ message LoginResponse {
   string token = 5;
   optional string board_color = 6;
   repeated string permissions = 7;
+  // The credentials were right but an admin reset the password: success is false, token is empty,
+  // and the user must call ChangePassword first.
+  bool password_change_required = 8;
+}
+
+message ChangePasswordRequest {
+  string username = 1;
+  string current_password = 2;
+  string new_password = 3;
 }
 
 message LogoutRequest {}

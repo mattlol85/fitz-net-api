@@ -50,7 +50,10 @@ final class ProtoMapper {
   }
 
   static User toProto(UserResponseDto dto) {
-    User.Builder b = User.newBuilder().addAllPermissions(sorted(dto.getPermissions()));
+    User.Builder b =
+        User.newBuilder()
+            .addAllPermissions(sorted(dto.getPermissions()))
+            .setPasswordChangeRequired(dto.isPasswordChangeRequired());
     ifPresent(dto.getId(), b::setId);
     ifPresent(dto.getUsername(), b::setUsername);
     ifPresent(dto.getEmail(), b::setEmail);

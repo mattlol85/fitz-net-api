@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotBlank;
 import org.fitznet.fitznetapi.config.AdminApiKeyFilter;
 import org.fitznet.fitznetapi.config.SessionCookie;
 import org.fitznet.fitznetapi.dto.UserDTO;
+import org.fitznet.fitznetapi.dto.requests.ChangePasswordRequestDto;
 import org.fitznet.fitznetapi.dto.requests.LoginRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateProfileRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateUserRequestDto;
@@ -163,9 +164,7 @@ public class UserController {
   @PostMapping("/user/login")
   public LoginResponseDto login(
       @RequestBody @Valid LoginRequestDto loginRequest, HttpServletResponse response) {
-    LoginResponseDto result = login(loginRequest);
-    response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(result.getToken()).toString());
-    return result;
+    return withSessionCookie(login(loginRequest), response);
   }
 
   /** Checks credentials and returns the JWT. gRPC calls this directly, since it has no cookies. */
@@ -176,11 +175,60 @@ public class UserController {
 
     if (isValid) {
       User user = userService.readByUsername(loginRequest.getUsername());
-      String token = jwtUtil.generateToken(user.getUsername(), permissionsOf(user));
-      return new LoginResponseDto(true, "Login successful", user.getUsername(), user.getEmail(), token, user.getBoardColor(), permissionsOf(user));
+      if (user.requiresPasswordChange()) {
+        // The temporary password is right, but it only unlocks the change-password step.
+        log.info("Login for {} needs a password change first", user.getUsername());
+        return LoginResponseDto.passwordChangeRequired(user.getUsername());
+      }
+      return signedIn(user, "Login successful");
     } else {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid username or password");
     }
+  }
+
+  /**
+   * Public: replaces the password after checking the current one (the temporary password after an
+   * admin reset), clears the change-required flag and signs the user in.
+   */
+  @PostMapping("/user/change-password")
+  public LoginResponseDto changePassword(
+      @RequestBody @Valid ChangePasswordRequestDto request, HttpServletResponse response) {
+    return withSessionCookie(changePassword(request), response);
+  }
+
+  /** gRPC calls this directly, since it has no cookies. */
+  public LoginResponseDto changePassword(ChangePasswordRequestDto request) {
+    log.info("Request for /user/change-password - {}", request.getUsername());
+    if (request.getNewPassword().length() < 8) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Password must be at least 8 characters long");
+    }
+    if (request.getNewPassword().equals(request.getCurrentPassword())) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "New password must be different from the current password");
+    }
+    User user =
+        userService.changePassword(
+            request.getUsername(), request.getCurrentPassword(), request.getNewPassword());
+    if (user == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid username or password");
+    }
+    return signedIn(user, "Password changed");
+  }
+
+  private LoginResponseDto signedIn(User user, String message) {
+    String token =
+        jwtUtil.generateToken(
+            user.getUsername(), permissionsOf(user), user.currentSessionVersion());
+    return LoginResponseDto.signedIn(
+        message, user.getUsername(), user.getEmail(), token, user.getBoardColor(), permissionsOf(user));
+  }
+
+  /** Only a response that carries a token starts a browser session. */
+  private LoginResponseDto withSessionCookie(LoginResponseDto result, HttpServletResponse response) {
+    if (result.getToken() != null) {
+      response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(result.getToken()).toString());
+    }
+    return result;
   }
 
   /** Ends the browser session by expiring the {@code fitznet_session} cookie. */
@@ -243,7 +291,12 @@ public class UserController {
 
   static UserResponseDto toUserResponse(User user) {
     return new UserResponseDto(
-        user.getId(), user.getUsername(), user.getEmail(), user.getBoardColor(), permissionsOf(user));
+        user.getId(),
+        user.getUsername(),
+        user.getEmail(),
+        user.getBoardColor(),
+        permissionsOf(user),
+        user.requiresPasswordChange());
   }
 
   private void performRequestValidations(UserDTO user) {

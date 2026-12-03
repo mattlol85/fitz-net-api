@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.Set;
 import org.fitznet.fitznetapi.config.EmbeddedMongoTestConfiguration;
 import org.fitznet.fitznetapi.grpc.proto.AiChatServiceGrpc;
+import org.fitznet.fitznetapi.grpc.proto.ChangePasswordRequest;
 import org.fitznet.fitznetapi.grpc.proto.ChatEvent;
 import org.fitznet.fitznetapi.grpc.proto.ChatMessage;
 import org.fitznet.fitznetapi.grpc.proto.ChatRequest;
@@ -47,6 +48,7 @@ import org.fitznet.fitznetapi.grpc.proto.PermissionList;
 import org.fitznet.fitznetapi.grpc.proto.PermissionServiceGrpc;
 import org.fitznet.fitznetapi.grpc.proto.ReadUserRequest;
 import org.fitznet.fitznetapi.grpc.proto.RegisterNodeRequest;
+import org.fitznet.fitznetapi.grpc.proto.ResetUserPasswordRequest;
 import org.fitznet.fitznetapi.grpc.proto.SetUserPermissionsRequest;
 import org.fitznet.fitznetapi.grpc.proto.UpdatePreferencesRequest;
 import org.fitznet.fitznetapi.grpc.proto.UpdateProfileRequest;
@@ -250,6 +252,65 @@ class GrpcIntegrationTest {
                     .setUsername("bob")
                     .setPassword("password123")
                     .build()));
+  }
+
+  @Test
+  void shouldResetPasswordAndRequireChangeOverGrpc() {
+    var users = UserServiceGrpc.newBlockingStub(channel);
+    users.createUser(
+        CreateUserRequest.newBuilder().setUsername("carol").setPassword("oldPassword1").build());
+    String plain = saveUser("plain", "USER");
+    var permissions = PermissionServiceGrpc.newBlockingStub(channel);
+    var resetCarol = ResetUserPasswordRequest.newBuilder().setUsername("carol").build();
+
+    assertStatus(
+        Status.Code.UNAUTHENTICATED, "401", () -> permissions.resetUserPassword(resetCarol));
+    assertStatus(
+        Status.Code.PERMISSION_DENIED,
+        "403",
+        () -> withToken(permissions, plain).resetUserPassword(resetCarol));
+
+    var reset = withAdminKey(permissions).resetUserPassword(resetCarol);
+    assertEquals("carol", reset.getUsername());
+    String temporary = reset.getTemporaryPassword();
+
+    var login =
+        users.login(LoginRequest.newBuilder().setUsername("carol").setPassword(temporary).build());
+    assertFalse(login.getSuccess());
+    assertTrue(login.getPasswordChangeRequired());
+    assertTrue(login.getToken().isEmpty());
+
+    assertStatus(
+        Status.Code.INVALID_ARGUMENT,
+        "400",
+        () ->
+            users.changePassword(
+                ChangePasswordRequest.newBuilder()
+                    .setUsername("carol")
+                    .setCurrentPassword(temporary)
+                    .build()));
+    assertStatus(
+        Status.Code.UNAUTHENTICATED,
+        "401",
+        () ->
+            users.changePassword(
+                ChangePasswordRequest.newBuilder()
+                    .setUsername("carol")
+                    .setCurrentPassword("wrong")
+                    .setNewPassword("freshPassword1")
+                    .build()));
+
+    var changed =
+        users.changePassword(
+            ChangePasswordRequest.newBuilder()
+                .setUsername("carol")
+                .setCurrentPassword(temporary)
+                .setNewPassword("freshPassword1")
+                .build());
+    assertTrue(changed.getSuccess());
+    var me = withToken(users, changed.getToken()).getMe(GetMeRequest.getDefaultInstance());
+    assertEquals("carol", me.getUsername());
+    assertFalse(me.getPasswordChangeRequired());
   }
 
   @Test

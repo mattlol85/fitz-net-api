@@ -9,6 +9,7 @@ import static org.fitznet.fitznetapi.grpc.ProtoMapper.toProto;
 import io.grpc.stub.StreamObserver;
 import org.fitznet.fitznetapi.controller.UserController;
 import org.fitznet.fitznetapi.dto.UserDTO;
+import org.fitznet.fitznetapi.dto.requests.ChangePasswordRequestDto;
 import org.fitznet.fitznetapi.dto.requests.LoginRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateProfileRequestDto;
 import org.fitznet.fitznetapi.dto.requests.UpdateUserRequestDto;
@@ -16,6 +17,7 @@ import org.fitznet.fitznetapi.dto.responses.DeleteUserResponseDto;
 import org.fitznet.fitznetapi.dto.responses.LoginResponseDto;
 import org.fitznet.fitznetapi.dto.responses.LogoutResponseDto;
 import org.fitznet.fitznetapi.dto.responses.UserResponseDto;
+import org.fitznet.fitznetapi.grpc.proto.ChangePasswordRequest;
 import org.fitznet.fitznetapi.grpc.proto.CreateUserRequest;
 import org.fitznet.fitznetapi.grpc.proto.DeleteMeRequest;
 import org.fitznet.fitznetapi.grpc.proto.DeleteUserResponse;
@@ -119,16 +121,30 @@ public class UserGrpcService extends UserServiceGrpc.UserServiceImplBase {
     LoginResponseDto login =
         userController.login(
             validator.valid(new LoginRequestDto(request.getUsername(), request.getPassword())));
+    reply(observer, toLoginResponse(login));
+  }
+
+  @Override
+  public void changePassword(ChangePasswordRequest request, StreamObserver<LoginResponse> observer) {
+    ChangePasswordRequestDto dto =
+        validator.valid(
+            new ChangePasswordRequestDto(
+                request.getUsername(), request.getCurrentPassword(), request.getNewPassword()));
+    reply(observer, toLoginResponse(userController.changePassword(dto)));
+  }
+
+  private static LoginResponse toLoginResponse(LoginResponseDto login) {
     LoginResponse.Builder response =
         LoginResponse.newBuilder()
             .setSuccess(login.isSuccess())
             .setMessage(login.getMessage())
             .setUsername(login.getUsername())
-            .setToken(login.getToken())
+            .setPasswordChangeRequired(login.isPasswordChangeRequired())
             .addAllPermissions(sorted(login.getPermissions()));
+    ifPresent(login.getToken(), response::setToken);
     ifPresent(login.getEmail(), response::setEmail);
     ifPresent(login.getBoardColor(), response::setBoardColor);
-    reply(observer, response.build());
+    return response.build();
   }
 
   @Override

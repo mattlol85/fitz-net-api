@@ -14,4 +14,6 @@ public class UserResponseDto {
   String email;
   String boardColor;
   Set<String> permissions;
+  /** An admin reset the password and the user has not chosen a new one yet. */
+  boolean passwordChangeRequired;
 }

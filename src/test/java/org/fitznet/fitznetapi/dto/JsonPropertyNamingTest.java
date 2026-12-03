@@ -105,12 +105,20 @@ class JsonPropertyNamingTest {
 
   @Test
   void loginResponseDtoSerializesBoardColorAsCamelCase() throws Exception {
-    LoginResponseDto dto = new LoginResponseDto(
-        true, "Login successful", "alice", "alice@example.com", "jwt-token", "hsl(200,72%,50%)", java.util.Set.of());
+    LoginResponseDto dto = LoginResponseDto.signedIn(
+        "Login successful", "alice", "alice@example.com", "jwt-token", "hsl(200,72%,50%)", java.util.Set.of());
     String json = mapper.writeValueAsString(dto);
 
     assertTrue(json.contains("\"boardColor\""),  "Expected \"boardColor\" in JSON: "   + json);
     assertFalse(json.contains("\"boardcolor\""), "Unexpected \"boardcolor\" in JSON: " + json);
+  }
+
+  @Test
+  void shouldSerializePasswordChangeRequiredAsCamelCase() throws Exception {
+    String json = mapper.writeValueAsString(LoginResponseDto.passwordChangeRequired("alice"));
+
+    assertTrue(json.contains("\"passwordChangeRequired\":true"), "Expected flag in JSON: " + json);
+    assertTrue(json.contains("\"success\":false"), "Expected success=false in JSON: " + json);
   }
 
   // ── UpdateProfileResponseDto ────────────────────────────────────────────────

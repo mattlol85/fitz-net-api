@@ -47,6 +47,15 @@ public class JwtUtil {
     return extractClaim(token, Claims::getExpiration);
   }
 
+  /** Claim holding the user's session version (see {@code User.sessionVersion}). */
+  static final String SESSION_VERSION_CLAIM = "sv";
+
+  /** The session version the token was issued with; 0 for tokens that predate the claim. */
+  public int extractSessionVersion(String token) {
+    Number version = extractClaim(token, claims -> claims.get(SESSION_VERSION_CLAIM, Number.class));
+    return version == null ? 0 : version.intValue();
+  }
+
   public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
     final Claims claims = extractAllClaims(token);
     return claimsResolver.apply(claims);
@@ -70,8 +79,14 @@ public class JwtUtil {
 
   /** The {@code permissions} claim is a UI convenience only; the API re-checks the database. */
   public String generateToken(String username, Collection<String> permissions) {
+    return generateToken(username, permissions, 0);
+  }
+
+  /** As above, bound to the user's session version so an admin password reset revokes it. */
+  public String generateToken(String username, Collection<String> permissions, int sessionVersion) {
     Map<String, Object> claims = new HashMap<>();
     claims.put("permissions", List.copyOf(permissions));
+    claims.put(SESSION_VERSION_CLAIM, sessionVersion);
     return createToken(claims, username);
   }
 

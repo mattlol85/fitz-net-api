@@ -48,6 +48,7 @@ public class GrpcAuthInterceptor implements ServerInterceptor {
           UserServiceGrpc.getCreateUserMethod().getFullMethodName(),
           UserServiceGrpc.getLoginMethod().getFullMethodName(),
           UserServiceGrpc.getLogoutMethod().getFullMethodName(),
+          UserServiceGrpc.getChangePasswordMethod().getFullMethodName(),
           NodeServiceGrpc.getRegisterNodeMethod().getFullMethodName(),
           NodeServiceGrpc.getHeartbeatMethod().getFullMethodName(),
           NodeServiceGrpc.getListNodesMethod().getFullMethodName(),
