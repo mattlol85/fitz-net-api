@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+// gRPC equivalent of Lori-Net's fridge expiration tracker (FridgeController /fridge). Every RPC
+// needs a user JWT with LORINET_ACCESS or ADMIN, and works on the caller's own fridge only
+// (someone else's item is NOT_FOUND).
+package fitznet.api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "org.fitznet.fitznetapi.grpc.proto";
+
+service FridgeService {
+  // GET /fridge
+  rpc ListFridgeItems(ListFridgeItemsRequest) returns (ListFridgeItemsResponse);
+  // POST /fridge
+  rpc CreateFridgeItem(CreateFridgeItemRequest) returns (FridgeItem);
+  // PUT /fridge/{id}
+  rpc UpdateFridgeItem(UpdateFridgeItemRequest) returns (FridgeItem);
+  // DELETE /fridge/{id}
+  rpc DeleteFridgeItem(DeleteFridgeItemRequest) returns (DeleteFridgeItemResponse);
+}
+
+message FridgeItem {
+  string id = 1;
+  string name = 2;
+  optional string quantity = 3;
+  // A calendar date, yyyy-MM-dd (no time zone).
+  string expires_on = 4;
+  // The date added; never changes.
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message ListFridgeItemsRequest {}
+
+message ListFridgeItemsResponse {
+  // Soonest expiry first, at most 500.
+  repeated FridgeItem items = 1;
+  int64 total = 2;
+}
+
+// Body of CreateFridgeItem and UpdateFridgeItem (REST FridgeItemRequestDto).
+message FridgeItemInput {
+  string name = 1;
+  optional string quantity = 2;
+  // yyyy-MM-dd
+  string expires_on = 3;
+}
+
+message CreateFridgeItemRequest {
+  FridgeItemInput item = 1;
+}
+
+message UpdateFridgeItemRequest {
+  string item_id = 1;
+  FridgeItemInput item = 2;
+}
+
+message DeleteFridgeItemRequest {
+  string item_id = 1;
+}
+
+message DeleteFridgeItemResponse {
+  string id = 1;
+  bool deleted = 2;
+}
