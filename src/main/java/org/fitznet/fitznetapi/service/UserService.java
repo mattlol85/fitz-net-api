@@ -13,8 +13,10 @@ import org.fitznet.fitznetapi.model.User;
 import org.fitznet.fitznetapi.repository.UserRepository;
 import org.fitznet.fitznetapi.util.UsernameNormalizer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Slf4j
 @Service
@@ -31,15 +33,18 @@ public class UserService {
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
   private final FitzNetMetrics fitzNetMetrics;
+  private final UsernameRenameCascade renameCascade;
 
   @Autowired
   public UserService(
       UserRepository userRepository,
       PasswordEncoder passwordEncoder,
-      FitzNetMetrics fitzNetMetrics) {
+      FitzNetMetrics fitzNetMetrics,
+      UsernameRenameCascade renameCascade) {
     this.userRepository = userRepository;
     this.passwordEncoder = passwordEncoder;
     this.fitzNetMetrics = fitzNetMetrics;
+    this.renameCascade = renameCascade;
   }
 
   public User saveUser(User user) {
@@ -96,13 +101,25 @@ public class UserService {
         updateRequest.setUpdatedUsername(
             UsernameNormalizer.normalize(updateRequest.getUpdatedUsername()));
       }
-      log.info("Updating user: {}", updateRequest.getUsername());
+      String from = updateRequest.getUsername();
+      String to = updateRequest.getUpdatedUsername();
+      boolean renaming = to != null && !to.equals(from);
+      if (renaming && renameCascade.hasOwnedData(to)) {
+        throw new ResponseStatusException(HttpStatus.CONFLICT, "Username already taken");
+      }
+
+      log.info("Updating user: {}", from);
       User updatedUser = userRepository.findAndModifyUser(updateRequest);
 
       if (updatedUser == null) {
-        log.warn("User not found or no fields to update: {}", updateRequest.getUsername());
+        log.warn("User not found or no fields to update: {}", from);
         fitzNetMetrics.recordUserOperation("update", "no_update", sample);
         return null;
+      }
+
+      // Owned data is keyed by username: move it too, or the user loses it.
+      if (renaming) {
+        renameCascade.cascade(from, to);
       }
 
       fitzNetMetrics.recordUserOperation("update", "success", sample);

@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -24,12 +26,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.server.ResponseStatusException;
 
 class UserServiceTest {
 
   @Mock private UserRepository userRepository;
   @Mock private PasswordEncoder passwordEncoder;
+  @Mock private UsernameRenameCascade renameCascade;
 
   private AutoCloseable closeable;
   private SimpleMeterRegistry meterRegistry;
@@ -39,7 +44,8 @@ class UserServiceTest {
   void setUp() {
     closeable = MockitoAnnotations.openMocks(this);
     meterRegistry = new SimpleMeterRegistry();
-    userService = new UserService(userRepository, passwordEncoder, new FitzNetMetrics(meterRegistry));
+    userService = new UserService(
+            userRepository, passwordEncoder, new FitzNetMetrics(meterRegistry), renameCascade);
   }
 
   @AfterEach
@@ -283,6 +289,52 @@ class UserServiceTest {
     assertEquals("testuser", updateRequest.getUsername());
     assertEquals("updateduser", updateRequest.getUpdatedUsername());
     verify(userRepository, times(1)).findAndModifyUser(updateRequest);
+  }
+
+  @Test
+  void shouldMoveOwnedDataWhenUsernameChanges() {
+    UpdateUserRequestDto updateRequest = new UpdateUserRequestDto("laucards", "Lauren", null, null);
+    when(userRepository.findAndModifyUser(updateRequest))
+        .thenReturn(User.builder().username("lauren").build());
+
+    userService.updateUser(updateRequest);
+
+    verify(renameCascade, times(1)).cascade("laucards", "lauren");
+  }
+
+  @Test
+  void shouldNotMoveOwnedDataWhenUsernameIsUnchanged() {
+    UpdateUserRequestDto updateRequest =
+        new UpdateUserRequestDto("lauren", null, "new@example.com", null);
+    when(userRepository.findAndModifyUser(updateRequest))
+        .thenReturn(User.builder().username("lauren").build());
+
+    userService.updateUser(updateRequest);
+
+    verify(renameCascade, never()).cascade(any(), any());
+  }
+
+  @Test
+  void shouldNotMoveOwnedDataWhenUserIsNotFound() {
+    UpdateUserRequestDto updateRequest = new UpdateUserRequestDto("ghost", "spirit", null, null);
+    when(userRepository.findAndModifyUser(updateRequest)).thenReturn(null);
+
+    assertNull(userService.updateUser(updateRequest));
+
+    verify(renameCascade, never()).cascade(any(), any());
+  }
+
+  @Test
+  void shouldRefuseRenameOntoNameThatStillOwnsData() {
+    UpdateUserRequestDto updateRequest = new UpdateUserRequestDto("lauren", "deleted", null, null);
+    when(renameCascade.hasOwnedData("deleted")).thenReturn(true);
+
+    ResponseStatusException ex =
+        assertThrows(ResponseStatusException.class, () -> userService.updateUser(updateRequest));
+
+    assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+    verify(userRepository, never()).findAndModifyUser(any());
+    verify(renameCascade, never()).cascade(any(), any());
   }
 
   @Test
