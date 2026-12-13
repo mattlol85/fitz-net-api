@@ -132,10 +132,11 @@ All need `LORINET_ACCESS` or `ADMIN` (ADMIN gets the feature, but only their own
 |---|---|---|---|
 | GET | `/recipe-book` | — | `RecipeBookDto { id, title, coverColor, categories[{ id, name, tabColor, recipeCount }], recipeCount, createdAt }` (created with seven default categories on first call) |
 | PUT | `/recipe-book` | `UpdateRecipeBookRequestDto { title (≤60), coverColor (rose\|burgundy\|forest\|navy\|tan\|charcoal), categories[{ id?, name (≤40), tabColor }] (≤20) }` | `RecipeBookDto` (replaces the category list and removes deleted memberships) |
-| GET | `/recipes?ingredient=&ingredient=&q=&categoryId=` | Use `categoryId=uncategorized` for recipes with no current categories | `RecipeListDto { items[RecipeSummaryDto { id, title, categoryIds, imageId, servings, prepMinutes, cookMinutes, ingredientNames, createdAt }], total }` newest first, ≤500. Ingredients are ANDed and plural/case folded. |
+| GET | `/recipes?ingredient=&ingredient=&q=&categoryId=` | Use `categoryId=uncategorized` for recipes with no current categories | `RecipeListDto { items[RecipeSummaryDto { id, title, categoryIds, imageId, servings, prepMinutes, cookMinutes, ingredientNames, rating, createdAt }], total }` newest first, ≤500. Ingredients are ANDed and plural/case folded. |
 | GET | `/recipes/ingredients` | — | `IngredientIndexDto { entries[{ name, recipes[{ id, title }] }] }` A–Z |
-| GET | `/recipes/{id}` | — | `RecipeDto` (summary + `ingredients[{ quantity, unit, name, note }]`, `instructions[]`, `updatedAt`) |
-| POST / PUT | `/recipes`, `/recipes/{id}` | `RecipeRequestDto { title (≤120), categoryIds (0–20), servings? (1–100), prepMinutes?/cookMinutes? (0–1440), ingredients (1–100), instructions (1–50, ≤2000 each), imageId? }` | `RecipeDto` (`createdAt` = date added and never changes) |
+| GET | `/recipes/{id}` | — | `RecipeDto` (summary + `ovenTemp`, `ovenTempUnit`, `ingredients[{ quantity, unit, name, note }]`, `instructions[]`, `updatedAt`) |
+| POST / PUT | `/recipes`, `/recipes/{id}` | `RecipeRequestDto { title (≤120), categoryIds (0–20), servings? (1–100), prepMinutes?/cookMinutes? (0–1440), ovenTemp? (50–600), ovenTempUnit? (F\|C, F when omitted; null without ovenTemp), ingredients (1–100), instructions (1–50, ≤2000 each), imageId? }` | `RecipeDto` (`createdAt` = date added and never changes; the rating is kept) |
+| PUT | `/recipes/{id}/rating` | `RateRecipeRequestDto { rating }` 0.5–3 in steps of 0.5, `null` clears | `RecipeRatingDto { id, rating }` (does not change `updatedAt`) |
 | DELETE | `/recipes/{id}` | — | `DeleteRecipeResponseDto { id, deleted }` (also deletes the photo) |
 | POST | `/recipe-images` | `UploadRecipeImageRequestDto { mimeType, dataBase64 }` png/jpeg/webp, magic number checked, ≤ `recipes.max-image-bytes` (2 MiB) | `RecipeImageDto { id, mimeType, sizeBytes, width, height, createdAt }` |
 | GET | `/recipe-images/{id}` | — | raw bytes, owner only, `Cache-Control: private, max-age=31536000, immutable` |

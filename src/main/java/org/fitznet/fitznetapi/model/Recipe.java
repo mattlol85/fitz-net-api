@@ -37,6 +37,12 @@ public class Recipe {
   Integer servings;
   Integer prepMinutes;
   Integer cookMinutes;
+  /** Whole degrees in {@link #ovenTempUnit}, or null when the recipe needs no oven. */
+  Integer ovenTemp;
+  /** {@code F} or {@code C}; null exactly when {@link #ovenTemp} is. */
+  String ovenTempUnit;
+  /** 0.5 to 3 stars in half-star steps, or null when unrated. Set only by the rating endpoint. */
+  Double rating;
   List<RecipeIngredient> ingredients;
   List<String> instructions;
   /** The {@link RecipeImage} id of the cover photo, or null. */

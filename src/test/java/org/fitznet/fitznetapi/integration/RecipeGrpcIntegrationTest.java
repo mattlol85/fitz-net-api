@@ -31,6 +31,7 @@ import org.fitznet.fitznetapi.grpc.proto.GetRecipeRequest;
 import org.fitznet.fitznetapi.grpc.proto.IngredientIndex;
 import org.fitznet.fitznetapi.grpc.proto.ListRecipesRequest;
 import org.fitznet.fitznetapi.grpc.proto.ListRecipesResponse;
+import org.fitznet.fitznetapi.grpc.proto.RateRecipeRequest;
 import org.fitznet.fitznetapi.grpc.proto.Recipe;
 import org.fitznet.fitznetapi.grpc.proto.RecipeBook;
 import org.fitznet.fitznetapi.grpc.proto.RecipeBookServiceGrpc;
@@ -41,6 +42,7 @@ import org.fitznet.fitznetapi.grpc.proto.RecipeImageContent;
 import org.fitznet.fitznetapi.grpc.proto.RecipeImageServiceGrpc;
 import org.fitznet.fitznetapi.grpc.proto.RecipeIngredient;
 import org.fitznet.fitznetapi.grpc.proto.RecipeInput;
+import org.fitznet.fitznetapi.grpc.proto.RecipeRating;
 import org.fitznet.fitznetapi.grpc.proto.RecipeServiceGrpc;
 import org.fitznet.fitznetapi.grpc.proto.UpdateRecipeBookRequest;
 import org.fitznet.fitznetapi.grpc.proto.UpdateRecipeRequest;
@@ -272,6 +274,57 @@ class RecipeGrpcIntegrationTest {
         Status.Code.NOT_FOUND,
         "404",
         () -> recipesAs(alice).getRecipe(GetRecipeRequest.newBuilder().setRecipeId(created.getId()).build()));
+  }
+
+  @Test
+  void shouldRateRecipesAndRoundTripTheOvenTemperature() {
+    Recipe created =
+        recipesAs(alice)
+            .createRecipe(
+                CreateRecipeRequest.newBuilder()
+                    .setRecipe(input("Bread", "flour").toBuilder().setOvenTemp(175).setOvenTempUnit("C"))
+                    .build());
+    assertEquals(175, created.getOvenTemp());
+    assertEquals("C", created.getOvenTempUnit());
+    assertFalse(created.hasRating());
+
+    RecipeRating rated =
+        recipesAs(alice)
+            .rateRecipe(RateRecipeRequest.newBuilder().setRecipeId(created.getId()).setRating(1.5).build());
+    assertEquals(created.getId(), rated.getId());
+    assertEquals(1.5, rated.getRating());
+    Recipe fetched =
+        recipesAs(alice).getRecipe(GetRecipeRequest.newBuilder().setRecipeId(created.getId()).build());
+    assertEquals(1.5, fetched.getRating());
+    assertEquals(
+        1.5, recipesAs(alice).listRecipes(ListRecipesRequest.getDefaultInstance()).getItems(0).getRating());
+
+    assertStatus(
+        Status.Code.INVALID_ARGUMENT,
+        "400",
+        () ->
+            recipesAs(alice)
+                .rateRecipe(RateRecipeRequest.newBuilder().setRecipeId(created.getId()).setRating(4).build()));
+    assertStatus(
+        Status.Code.INVALID_ARGUMENT,
+        "400",
+        () -> recipesAs(alice).rateRecipe(RateRecipeRequest.newBuilder().setRating(1).build()));
+    assertStatus(
+        Status.Code.NOT_FOUND,
+        "404",
+        () ->
+            recipesAs(bob)
+                .rateRecipe(RateRecipeRequest.newBuilder().setRecipeId(created.getId()).setRating(1).build()));
+    assertStatus(
+        Status.Code.PERMISSION_DENIED,
+        "403",
+        () ->
+            recipesAs(plain)
+                .rateRecipe(RateRecipeRequest.newBuilder().setRecipeId(created.getId()).setRating(1).build()));
+
+    RecipeRating cleared =
+        recipesAs(alice).rateRecipe(RateRecipeRequest.newBuilder().setRecipeId(created.getId()).build());
+    assertFalse(cleared.hasRating());
   }
 
   @Test

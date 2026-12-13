@@ -6,6 +6,7 @@ import static org.fitznet.fitznetapi.grpc.ProtoMapper.optional;
 import com.google.protobuf.ByteString;
 import java.util.List;
 import java.util.Map;
+import org.fitznet.fitznetapi.dto.requests.RateRecipeRequestDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeChapterRequestDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeIngredientDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeRequestDto;
@@ -18,11 +19,13 @@ import org.fitznet.fitznetapi.dto.responses.RecipeChapterDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeImageDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeListDto;
+import org.fitznet.fitznetapi.dto.responses.RecipeRatingDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeSummaryDto;
 import org.fitznet.fitznetapi.grpc.proto.DeleteRecipeResponse;
 import org.fitznet.fitznetapi.grpc.proto.IngredientIndex;
 import org.fitznet.fitznetapi.grpc.proto.IngredientIndexEntry;
 import org.fitznet.fitznetapi.grpc.proto.ListRecipesResponse;
+import org.fitznet.fitznetapi.grpc.proto.RateRecipeRequest;
 import org.fitznet.fitznetapi.grpc.proto.Recipe;
 import org.fitznet.fitznetapi.grpc.proto.RecipeBook;
 import org.fitznet.fitznetapi.grpc.proto.RecipeChapter;
@@ -30,6 +33,7 @@ import org.fitznet.fitznetapi.grpc.proto.RecipeImage;
 import org.fitznet.fitznetapi.grpc.proto.RecipeImageContent;
 import org.fitznet.fitznetapi.grpc.proto.RecipeIngredient;
 import org.fitznet.fitznetapi.grpc.proto.RecipeInput;
+import org.fitznet.fitznetapi.grpc.proto.RecipeRating;
 import org.fitznet.fitznetapi.grpc.proto.RecipeRef;
 import org.fitznet.fitznetapi.grpc.proto.RecipeSummary;
 import org.fitznet.fitznetapi.grpc.proto.UpdateRecipeBookRequest;
@@ -86,6 +90,7 @@ final class RecipeProtoMapper {
     ifPresent(dto.servings(), b::setServings);
     ifPresent(dto.prepMinutes(), b::setPrepMinutes);
     ifPresent(dto.cookMinutes(), b::setCookMinutes);
+    ifPresent(dto.rating(), b::setRating);
     ifPresent(dto.createdAt(), at -> b.setCreatedAt(ProtoMapper.toProto(at)));
     return b.build();
   }
@@ -109,6 +114,9 @@ final class RecipeProtoMapper {
     ifPresent(dto.servings(), b::setServings);
     ifPresent(dto.prepMinutes(), b::setPrepMinutes);
     ifPresent(dto.cookMinutes(), b::setCookMinutes);
+    ifPresent(dto.rating(), b::setRating);
+    ifPresent(dto.ovenTemp(), b::setOvenTemp);
+    ifPresent(dto.ovenTempUnit(), b::setOvenTempUnit);
     ifPresent(dto.createdAt(), at -> b.setCreatedAt(ProtoMapper.toProto(at)));
     ifPresent(dto.updatedAt(), at -> b.setUpdatedAt(ProtoMapper.toProto(at)));
     dto.ingredients().forEach(i -> b.addIngredients(toProto(i)));
@@ -144,7 +152,19 @@ final class RecipeProtoMapper {
         ingredients,
         List.copyOf(input.getInstructionsList()),
         optional(input.hasImageId(), input.getImageId()),
-        input.hasCategories() ? input.getCategories().getIdsList() : null);
+        input.hasCategories() ? input.getCategories().getIdsList() : null,
+        input.hasOvenTemp() ? input.getOvenTemp() : null,
+        optional(input.hasOvenTempUnit(), input.getOvenTempUnit()));
+  }
+
+  static RateRecipeRequestDto fromProto(RateRecipeRequest request) {
+    return new RateRecipeRequestDto(request.hasRating() ? request.getRating() : null);
+  }
+
+  static RecipeRating toProto(RecipeRatingDto dto) {
+    RecipeRating.Builder b = RecipeRating.newBuilder().setId(dto.id());
+    ifPresent(dto.rating(), b::setRating);
+    return b.build();
   }
 
   /** A missing {@code recipe} body is the gRPC form of a null JSON body. */

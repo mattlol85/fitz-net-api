@@ -13,7 +13,9 @@ import org.fitznet.fitznetapi.grpc.proto.GetRecipeRequest;
 import org.fitznet.fitznetapi.grpc.proto.IngredientIndex;
 import org.fitznet.fitznetapi.grpc.proto.ListRecipesRequest;
 import org.fitznet.fitznetapi.grpc.proto.ListRecipesResponse;
+import org.fitznet.fitznetapi.grpc.proto.RateRecipeRequest;
 import org.fitznet.fitznetapi.grpc.proto.Recipe;
+import org.fitznet.fitznetapi.grpc.proto.RecipeRating;
 import org.fitznet.fitznetapi.grpc.proto.RecipeServiceGrpc;
 import org.fitznet.fitznetapi.grpc.proto.UpdateRecipeRequest;
 import org.springframework.grpc.server.service.GrpcService;
@@ -78,6 +80,14 @@ public class RecipeGrpcService extends RecipeServiceGrpc.RecipeServiceImplBase {
         RecipeProtoMapper.toProto(
             recipeController.updateRecipe(
                 id, validator.valid(RecipeProtoMapper.fromProto(request.getRecipe())))));
+  }
+
+  @Override
+  public void rateRecipe(RateRecipeRequest request, StreamObserver<RecipeRating> observer) {
+    String id = validator.required("recipe_id", request.getRecipeId());
+    reply(
+        observer,
+        RecipeProtoMapper.toProto(recipeController.rateRecipe(id, RecipeProtoMapper.fromProto(request))));
   }
 
   @Override

@@ -16,10 +16,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import org.fitznet.fitznetapi.dto.requests.RateRecipeRequestDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeIngredientDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeRequestDto;
 import org.fitznet.fitznetapi.dto.responses.DeleteRecipeResponseDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeDto;
+import org.fitznet.fitznetapi.dto.responses.RecipeRatingDto;
 import org.fitznet.fitznetapi.model.Recipe;
 import org.fitznet.fitznetapi.model.RecipeBook;
 import org.fitznet.fitznetapi.model.RecipeChapter;
@@ -179,6 +181,82 @@ class RecipeServiceTest {
   }
 
   @Test
+  void shouldSaveAHalfStarRatingWithoutTouchingUpdatedAt() {
+    Recipe existing = stored(null);
+    when(recipes.findByIdAndOwnerUsername("r1", "alice")).thenReturn(Optional.of(existing));
+    savesReturnTheirArgument();
+
+    RecipeRatingDto dto = service.rate("alice", "r1", new RateRecipeRequestDto(2.5));
+
+    assertEquals(new RecipeRatingDto("r1", 2.5), dto);
+    assertEquals(2.5, existing.getRating());
+    assertEquals(Instant.parse("2026-01-01T00:00:00Z"), existing.getUpdatedAt());
+  }
+
+  @Test
+  void shouldClearTheRatingWhenItIsNull() {
+    Recipe existing = stored(null);
+    existing.setRating(3.0);
+    when(recipes.findByIdAndOwnerUsername("r1", "alice")).thenReturn(Optional.of(existing));
+    savesReturnTheirArgument();
+
+    assertEquals(new RecipeRatingDto("r1", null), service.rate("alice", "r1", new RateRecipeRequestDto(null)));
+    assertNull(existing.getRating());
+  }
+
+  @Test
+  void shouldRejectRatingsOutsideHalfStarStepsFromHalfToThree() {
+    when(recipes.findByIdAndOwnerUsername("r1", "alice")).thenReturn(Optional.of(stored(null)));
+
+    for (double rating : new double[] {0, 0.25, 1.25, 3.5, -1, Double.NaN, Double.POSITIVE_INFINITY}) {
+      ResponseStatusException ex =
+          assertThrows(
+              ResponseStatusException.class,
+              () -> service.rate("alice", "r1", new RateRecipeRequestDto(rating)),
+              "rating " + rating);
+      assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+    verify(recipes, never()).save(any());
+  }
+
+  @Test
+  void shouldKeepTheRatingAndStoreTheOvenTemperatureOnUpdate() {
+    Recipe existing = stored(null);
+    existing.setRating(1.5);
+    when(recipes.findByIdAndOwnerUsername("r1", "alice")).thenReturn(Optional.of(existing));
+    when(books.getOrCreate("alice")).thenReturn(book);
+    savesReturnTheirArgument();
+    RecipeRequestDto request = request(null, null, "egg");
+    request.setOvenTemp(200);
+    request.setOvenTempUnit("C");
+
+    RecipeDto dto = service.update("alice", "r1", request);
+
+    assertEquals(1.5, dto.rating());
+    assertEquals(200, dto.ovenTemp());
+    assertEquals("C", dto.ovenTempUnit());
+  }
+
+  @Test
+  void shouldDefaultTheOvenUnitToFahrenheitAndDropAUnitWithoutATemperature() {
+    when(books.getOrCreate("alice")).thenReturn(book);
+    savesReturnTheirArgument();
+    RecipeRequestDto withTemp = request(null, null, "egg");
+    withTemp.setOvenTemp(350);
+    RecipeRequestDto unitOnly = request(null, null, "egg");
+    unitOnly.setOvenTempUnit("C");
+
+    RecipeDto fahrenheit = service.create("alice", withTemp);
+    RecipeDto noOven = service.create("alice", unitOnly);
+
+    assertEquals(350, fahrenheit.ovenTemp());
+    assertEquals("F", fahrenheit.ovenTempUnit());
+    assertNull(fahrenheit.rating());
+    assertNull(noOven.ovenTemp());
+    assertNull(noOven.ovenTempUnit());
+  }
+
+  @Test
   void shouldReturnNotFoundForSomeoneElsesRecipe() {
     when(recipes.findByIdAndOwnerUsername("r1", "bob")).thenReturn(Optional.empty());
 
@@ -186,7 +264,10 @@ class RecipeServiceTest {
         assertThrows(ResponseStatusException.class, () -> service.get("bob", "r1"));
     assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
     assertThrows(ResponseStatusException.class, () -> service.delete("bob", "r1"));
+    assertThrows(
+        ResponseStatusException.class, () -> service.rate("bob", "r1", new RateRecipeRequestDto(2.0)));
     verify(recipes, never()).deleteById(anyString());
+    verify(recipes, never()).save(any());
   }
 
   @Test

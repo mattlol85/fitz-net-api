@@ -2,11 +2,13 @@ package org.fitznet.fitznetapi.controller;
 
 import jakarta.validation.Valid;
 import java.util.List;
+import org.fitznet.fitznetapi.dto.requests.RateRecipeRequestDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeRequestDto;
 import org.fitznet.fitznetapi.dto.responses.DeleteRecipeResponseDto;
 import org.fitznet.fitznetapi.dto.responses.IngredientIndexDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeListDto;
+import org.fitznet.fitznetapi.dto.responses.RecipeRatingDto;
 import org.fitznet.fitznetapi.service.recipes.RecipeService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -67,6 +69,12 @@ public class RecipeController {
   @PutMapping("/{id}")
   public RecipeDto updateRecipe(@PathVariable String id, @RequestBody @Valid RecipeRequestDto request) {
     return recipeService.update(currentUsername(), id, request);
+  }
+
+  /** 0.5 to 3 stars in half-star steps, or {@code null} to clear. Editing never changes it. */
+  @PutMapping("/{id}/rating")
+  public RecipeRatingDto rateRecipe(@PathVariable String id, @RequestBody RateRecipeRequestDto request) {
+    return recipeService.rate(currentUsername(), id, request);
   }
 
   /** Deletes the recipe and its photo. */
