@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "org.fitznet"
-version = "0.29.1"
+version = "0.30.0"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
