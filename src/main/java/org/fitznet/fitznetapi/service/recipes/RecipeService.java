@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import org.bson.types.ObjectId;
+import org.fitznet.fitznetapi.dto.requests.RateRecipeRequestDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeIngredientDto;
 import org.fitznet.fitznetapi.dto.requests.RecipeRequestDto;
 import org.fitznet.fitznetapi.dto.responses.DeleteRecipeResponseDto;
@@ -15,6 +16,7 @@ import org.fitznet.fitznetapi.dto.responses.IngredientIndexDto;
 import org.fitznet.fitznetapi.dto.responses.IngredientIndexEntryDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeListDto;
+import org.fitznet.fitznetapi.dto.responses.RecipeRatingDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeRefDto;
 import org.fitznet.fitznetapi.dto.responses.RecipeSummaryDto;
 import org.fitznet.fitznetapi.model.Recipe;
@@ -44,6 +46,8 @@ public class RecipeService {
   public static final int MAX_SEARCH_INGREDIENTS = 20;
   public static final int MAX_SEARCH_INGREDIENT_CHARS = 80;
   public static final int MAX_QUERY_CHARS = 120;
+  public static final double MIN_RATING = 0.5;
+  public static final double MAX_RATING = 3;
 
   private final RecipeRepository recipes;
   private final RecipeBookService books;
@@ -119,7 +123,7 @@ public class RecipeService {
     return toDto(saved, RecipeBookService.categoryIds(book));
   }
 
-  /** Replaces the recipe's content; {@code createdAt} (the date added) never changes. */
+  /** Replaces the recipe's content; {@code createdAt} (the date added) and the rating never change. */
   public RecipeDto update(String username, String id, RecipeRequestDto request) {
     Recipe existing = load(username, id);
     RecipeBook book = books.getOrCreate(username);
@@ -132,12 +136,32 @@ public class RecipeService {
     recipe.setOwnerUsername(existing.getOwnerUsername());
     recipe.setBookId(existing.getBookId());
     recipe.setCreatedAt(existing.getCreatedAt());
+    recipe.setRating(existing.getRating());
     recipe.setUpdatedAt(now());
     Recipe saved = recipes.save(recipe);
     if (oldImageId != null && !oldImageId.equals(saved.getImageId())) {
       images.delete(oldImageId);
     }
     return toDto(saved, RecipeBookService.categoryIds(book));
+  }
+
+  /**
+   * Sets the rating to 0.5 to 3 stars in half-star steps, or clears it when {@code rating} is null.
+   * Rating is not an edit, so {@code updatedAt} is unchanged.
+   */
+  public RecipeRatingDto rate(String username, String id, RateRecipeRequestDto request) {
+    Recipe recipe = load(username, id);
+    Double rating = request == null ? null : request.getRating();
+    if (rating != null
+        && (!Double.isFinite(rating)
+            || rating < MIN_RATING
+            || rating > MAX_RATING
+            || rating * 2 != Math.rint(rating * 2))) {
+      throw badRequest("rating must be 0.5 to 3 in steps of 0.5");
+    }
+    recipe.setRating(rating);
+    Recipe saved = recipes.save(recipe);
+    return new RecipeRatingDto(saved.getId(), saved.getRating());
   }
 
   /** Deletes the recipe and its photo. */
@@ -193,6 +217,9 @@ public class RecipeService {
     }
     List<String> instructions = request.getInstructions().stream().map(String::trim).toList();
     List<String> names = IngredientNormalizer.names(ingredients.stream().map(RecipeIngredient::name).toList());
+    Integer ovenTemp = request.getOvenTemp();
+    String ovenTempUnit =
+        ovenTemp == null ? null : Objects.requireNonNullElse(blankToNull(request.getOvenTempUnit()), "F");
     return Recipe.builder()
         .chapterId(categories.stream().findFirst().orElse(null))
         .categoryIds(List.copyOf(categories))
@@ -200,6 +227,8 @@ public class RecipeService {
         .servings(request.getServings())
         .prepMinutes(request.getPrepMinutes())
         .cookMinutes(request.getCookMinutes())
+        .ovenTemp(ovenTemp)
+        .ovenTempUnit(ovenTempUnit)
         .ingredients(ingredients)
         .instructions(instructions)
         .imageId(blankToNull(request.getImageId()))
@@ -248,7 +277,8 @@ public class RecipeService {
         r.getCookMinutes(),
         Objects.requireNonNullElse(r.getIngredientNames(), List.of()),
         r.getCreatedAt(),
-        categories);
+        categories,
+        r.getRating());
   }
 
   private static RecipeDto toDto(Recipe r, List<String> active) {
@@ -272,7 +302,10 @@ public class RecipeService {
         ingredients,
         Objects.requireNonNullElse(r.getInstructions(), List.of()),
         r.getUpdatedAt(),
-        categories);
+        categories,
+        r.getRating(),
+        r.getOvenTemp(),
+        r.getOvenTemp() == null ? null : r.getOvenTempUnit());
   }
 
   private static List<String> categoryIds(Recipe recipe) {

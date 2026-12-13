@@ -390,6 +390,61 @@ class RecipeIntegrationTest {
   }
 
   @Test
+  void shouldRateARecipeInHalfStarsAndKeepTheRatingThroughEdits() throws Exception {
+    String id = createRecipe(alice, "Pancakes", null, "egg");
+    JsonNode created = ok(get("/recipes/" + id), alice, null);
+    assertTrue(created.path("rating").isNull());
+
+    JsonNode rated = ok(put("/recipes/" + id + "/rating"), alice, "{\"rating\":2.5}");
+    assertEquals(id, rated.path("id").asText());
+    assertEquals(2.5, rated.path("rating").asDouble());
+    JsonNode fetched = ok(get("/recipes/" + id), alice, null);
+    assertEquals(2.5, fetched.path("rating").asDouble());
+    assertEquals(created.path("updatedAt"), fetched.path("updatedAt"));
+    assertEquals(2.5, ok(get("/recipes"), alice, null).path("items").get(0).path("rating").asDouble());
+
+    ok(put("/recipes/" + id), alice, recipeJson("Crepes", null, null, List.of("milk")));
+    assertEquals(2.5, ok(get("/recipes/" + id), alice, null).path("rating").asDouble());
+
+    for (String bad : List.of("0", "3.5", "1.25", "-1")) {
+      call(put("/recipes/" + id + "/rating"), alice, "{\"rating\":" + bad + "}")
+          .andExpect(status().isBadRequest());
+    }
+    call(put("/recipes/" + id + "/rating"), bob, "{\"rating\":1}").andExpect(status().isNotFound());
+    call(put("/recipes/" + id + "/rating"), plain, "{\"rating\":1}").andExpect(status().isForbidden());
+    call(put("/recipes/" + id + "/rating"), null, "{\"rating\":1}").andExpect(status().isUnauthorized());
+    assertEquals(2.5, ok(get("/recipes/" + id), alice, null).path("rating").asDouble());
+
+    JsonNode cleared = ok(put("/recipes/" + id + "/rating"), alice, "{\"rating\":null}");
+    assertTrue(cleared.path("rating").isNull());
+    assertTrue(ok(get("/recipes/" + id), alice, null).path("rating").isNull());
+  }
+
+  @Test
+  void shouldStoreAnOvenTemperatureWithItsUnit() throws Exception {
+    String body =
+        recipeJson("Roast", null, null, List.of("chicken"))
+            .replace("\"cookMinutes\":20,", "\"cookMinutes\":20,\"ovenTemp\":220,\"ovenTempUnit\":\"C\",");
+    JsonNode created = ok(post("/recipes"), alice, body);
+    assertEquals(220, created.path("ovenTemp").asInt());
+    assertEquals("C", created.path("ovenTempUnit").asText());
+    assertEquals(created, ok(get("/recipes/" + created.path("id").asText()), alice, null));
+
+    JsonNode noOven =
+        ok(put("/recipes/" + created.path("id").asText()), alice, recipeJson("Salad", null, null, List.of("lettuce")));
+    assertTrue(noOven.path("ovenTemp").isNull());
+    assertTrue(noOven.path("ovenTempUnit").isNull());
+
+    call(post("/recipes"), alice, body.replace("\"ovenTemp\":220", "\"ovenTemp\":601"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.ovenTemp").exists());
+    call(post("/recipes"), alice, body.replace("\"ovenTempUnit\":\"C\"", "\"ovenTempUnit\":\"K\""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.errors.ovenTempUnit").exists());
+    assertEquals(1, recipes.count());
+  }
+
+  @Test
   void shouldIsolateEachUsersRecipesAndImages() throws Exception {
     String imageId = uploadImage(alice, realPng(8, 8));
     String id = createRecipe(alice, "Secret sauce", null, "garlic");

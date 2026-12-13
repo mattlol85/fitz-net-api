@@ -29,6 +29,8 @@ service RecipeService {
   rpc CreateRecipe(CreateRecipeRequest) returns (Recipe);
   // PUT /recipes/{id}
   rpc UpdateRecipe(UpdateRecipeRequest) returns (Recipe);
+  // PUT /recipes/{id}/rating
+  rpc RateRecipe(RateRecipeRequest) returns (RecipeRating);
   // DELETE /recipes/{id}
   rpc DeleteRecipe(DeleteRecipeRequest) returns (DeleteRecipeResponse);
 }
@@ -100,6 +102,8 @@ message RecipeSummary {
   // The date added; never changes.
   google.protobuf.Timestamp created_at = 9;
   repeated string category_ids = 10;
+  // 0.5 to 3 stars in half-star steps; absent when unrated.
+  optional double rating = 11;
 }
 
 message Recipe {
@@ -116,6 +120,12 @@ message Recipe {
   repeated string instructions = 11;
   google.protobuf.Timestamp updated_at = 12;
   repeated string category_ids = 13;
+  // 0.5 to 3 stars in half-star steps; absent when unrated.
+  optional double rating = 14;
+  // Whole degrees in oven_temp_unit; both absent when no oven is needed.
+  optional int32 oven_temp = 15;
+  // F or C
+  optional string oven_temp_unit = 16;
 }
 
 message ListRecipesRequest {
@@ -166,6 +176,10 @@ message RecipeInput {
   optional string image_id = 8;
   // A present, empty message clears all assignments.
   RecipeCategorySelection categories = 9;
+  // 50 to 600 whole degrees; absent when no oven is needed. The rating is set by RateRecipe only.
+  optional int32 oven_temp = 10;
+  // F or C (F when oven_temp is set without it)
+  optional string oven_temp_unit = 11;
 }
 
 message RecipeCategorySelection {
@@ -179,6 +193,18 @@ message CreateRecipeRequest {
 message UpdateRecipeRequest {
   string recipe_id = 1;
   RecipeInput recipe = 2;
+}
+
+message RateRecipeRequest {
+  string recipe_id = 1;
+  // 0.5 to 3 in steps of 0.5; absent clears the rating.
+  optional double rating = 2;
+}
+
+message RecipeRating {
+  string id = 1;
+  // Absent when cleared.
+  optional double rating = 2;
 }
 
 message DeleteRecipeRequest {

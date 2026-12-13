@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import lombok.AllArgsConstructor;
@@ -61,9 +62,26 @@ public class RecipeRequestDto {
   @Size(max = UpdateRecipeBookRequestDto.MAX_CHAPTERS)
   List<@NotBlank @Size(max = 64) String> categoryIds;
 
+  /** Whole degrees, or null when the recipe needs no oven. */
+  @Min(value = 50, message = "ovenTemp must be between 50 and 600")
+  @Max(value = 600, message = "ovenTemp must be between 50 and 600")
+  Integer ovenTemp;
+
+  /** {@code F} or {@code C}; defaults to {@code F} when {@code ovenTemp} is set without it. */
+  @Pattern(regexp = "[FC]", message = "ovenTempUnit must be F or C")
+  String ovenTempUnit;
+
   public RecipeRequestDto(
       String title, String chapterId, Integer servings, Integer prepMinutes, Integer cookMinutes,
       List<RecipeIngredientDto> ingredients, List<String> instructions, String imageId) {
     this(title, chapterId, servings, prepMinutes, cookMinutes, ingredients, instructions, imageId, null);
+  }
+
+  public RecipeRequestDto(
+      String title, String chapterId, Integer servings, Integer prepMinutes, Integer cookMinutes,
+      List<RecipeIngredientDto> ingredients, List<String> instructions, String imageId,
+      List<String> categoryIds) {
+    this(title, chapterId, servings, prepMinutes, cookMinutes, ingredients, instructions, imageId,
+        categoryIds, null, null);
   }
 }
