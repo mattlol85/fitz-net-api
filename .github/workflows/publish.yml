@@ -19,57 +19,11 @@ permissions:
 
 jobs:
   build:
-    name: 🧪 Build & Test
+    # Version is decided first so the one jar built here already carries it
+    # (file name and build-info); release and docker both reuse that jar.
+    # The bump is only committed and tagged once tests pass.
+    name: 🧪 Build, Test & Tag
     runs-on: ubuntu-24.04
-    steps:
-      - name: 📥 Checkout code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: ☕ Set up JDK 21
-        uses: actions/setup-java@v6
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: ✅ Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v6
-
-      - name: 🔧 Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: 🔨 Make gradlew executable
-        run: chmod +x ./gradlew
-
-      - name: 🧪 Run tests & build
-        run: |
-          echo "::group::Gradle build"
-          ./gradlew clean test bootJar --console=plain
-          echo "::endgroup::"
-
-      - name: 📦 Capture JAR details
-        id: artifact
-        run: |
-          JAR_FILE=$(find build/libs -name "*.jar" -not -name "*-plain.jar" | head -1)
-          if [[ -z "$JAR_FILE" ]]; then
-            echo "No bootable JAR produced" >&2
-            exit 1
-          fi
-          echo "jar-path=$JAR_FILE" >> $GITHUB_OUTPUT
-          echo "jar-name=$(basename "$JAR_FILE")" >> $GITHUB_OUTPUT
-
-      - name: 📤 Upload JAR artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: application-jar
-          path: ${{ steps.artifact.outputs.jar-path }}
-          retention-days: 30
-
-  version:
-    name: 🏷️ Version & Tag
-    runs-on: ubuntu-24.04
-    needs: build
     outputs:
       new-version: ${{ steps.version_calc.outputs.new-version }}
       new-version-no-v: ${{ steps.version_calc.outputs.new-version-no-v }}
@@ -150,6 +104,45 @@ jobs:
       - name: 📄 Show version change
         run: grep "version =" -n build.gradle.kts
 
+      - name: ☕ Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: ✅ Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: 🔧 Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: 🔨 Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: 🧪 Run tests & build
+        run: |
+          echo "::group::Gradle build"
+          ./gradlew clean test bootJar --console=plain
+          echo "::endgroup::"
+
+      - name: 📦 Capture JAR details
+        id: artifact
+        run: |
+          JAR_FILE=$(find build/libs -name "*.jar" -not -name "*-plain.jar" | head -1)
+          if [[ -z "$JAR_FILE" ]]; then
+            echo "No bootable JAR produced" >&2
+            exit 1
+          fi
+          echo "jar-path=$JAR_FILE" >> $GITHUB_OUTPUT
+          echo "jar-name=$(basename "$JAR_FILE")" >> $GITHUB_OUTPUT
+
+      - name: 📤 Upload JAR artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: application-jar
+          path: ${{ steps.artifact.outputs.jar-path }}
+          retention-days: 30
+
       - name: 📚 Commit version bump
         env:
           NEW_VERSION: ${{ steps.version_calc.outputs.new-version }}
@@ -200,8 +193,7 @@ jobs:
   release:
     name: 📦 Create GitHub Release
     runs-on: ubuntu-24.04
-    needs: version
-    if: needs.version.result == 'success'
+    needs: build
     steps:
       - name: 📥 Checkout code
         uses: actions/checkout@v7
@@ -214,31 +206,23 @@ jobs:
           name: application-jar
           path: downloaded-jar
 
-      - name: 🔄 Rename JAR to release version
+      - name: 🔍 Locate JAR
         id: final_jar
-        env:
-          NEW_VERSION_NO_V: ${{ needs.version.outputs.new-version-no-v }}
         run: |
-          ORIGINAL_JAR=$(find downloaded-jar -name "*.jar" | head -1)
-          if [[ -z "$ORIGINAL_JAR" ]]; then
+          JAR_PATH=$(find downloaded-jar -name "*.jar" | head -1)
+          if [[ -z "$JAR_PATH" ]]; then
             echo "No artifact found" >&2
             exit 1
           fi
-          BASE_NAME=$(basename "$ORIGINAL_JAR" | sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+.*\.jar$//')
-          NEW_NAME="${BASE_NAME}-${NEW_VERSION_NO_V}.jar"
-          NEW_PATH="downloaded-jar/$NEW_NAME"
-          if [[ "$ORIGINAL_JAR" != "$NEW_PATH" ]]; then
-            mv "$ORIGINAL_JAR" "$NEW_PATH"
-          fi
-          echo "jar-path=$NEW_PATH" >> $GITHUB_OUTPUT
-          echo "jar-name=$NEW_NAME" >> $GITHUB_OUTPUT
+          echo "jar-path=$JAR_PATH" >> $GITHUB_OUTPUT
+          echo "jar-name=$(basename "$JAR_PATH")" >> $GITHUB_OUTPUT
 
       - name: 📦 Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NEW_VERSION: ${{ needs.version.outputs.new-version }}
-          INCREMENT: ${{ needs.version.outputs.increment-type }}
-          EMOJI: ${{ needs.version.outputs.emoji }}
+          NEW_VERSION: ${{ needs.build.outputs.new-version }}
+          INCREMENT: ${{ needs.build.outputs.increment-type }}
+          EMOJI: ${{ needs.build.outputs.emoji }}
           JAR_NAME: ${{ steps.final_jar.outputs.jar-name }}
           JAR_PATH: ${{ steps.final_jar.outputs.jar-path }}
         run: |
@@ -258,13 +242,18 @@ jobs:
   docker:
     name: 🐳 Build & Push Docker Image
     runs-on: ubuntu-24.04
-    needs: [version, release]
-    if: needs.version.result == 'success' && needs.release.result == 'success'
+    needs: [build, release]
     steps:
       - name: 📥 Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ needs.version.outputs.new-version }}
+          ref: ${{ needs.build.outputs.new-version }}
+
+      - name: 📥 Download JAR artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: application-jar
+          path: build/libs
 
       - name: 🔐 Log in to Docker Hub
         uses: docker/login-action@v4
@@ -285,8 +274,8 @@ jobs:
           images: ${{ secrets.DOCKERHUB_USERNAME }}/fitz-net-api
           tags: |
             type=raw,value=latest
-            type=raw,value=${{ needs.version.outputs.new-version-no-v }}
-            type=raw,value=${{ needs.version.outputs.new-version }}
+            type=raw,value=${{ needs.build.outputs.new-version-no-v }}
+            type=raw,value=${{ needs.build.outputs.new-version }}
             type=sha,prefix=
 
       - name: 🐳 Build and push Docker image
@@ -299,8 +288,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/fitz-net-api:latest
           cache-to: type=inline
+          # Use the jar from the build job rather than compiling it again
           build-args: |
-            VERSION=${{ needs.version.outputs.new-version-no-v }}
+            JAR_SOURCE=prebuilt
 
       - name: 📝 Update Docker Hub description
         uses: peter-evans/dockerhub-description@v5
