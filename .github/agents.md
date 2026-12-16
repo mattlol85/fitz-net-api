@@ -148,6 +148,26 @@ All need `LORINET_ACCESS` or `ADMIN` (ADMIN gets the feature, but only their own
 - Shared with Matt-GPT attachments, nothing else: `service/images/ImageUploadValidator` + `ImageFormat`, `util/HttpCaching`, `dto/responses/ImageContentDto`. Recipe code never imports `service/ai`, `Ai*` models or AI DTOs.
 - New repositories must be `@RepositoryRestResource(exported = false)` (`spring-boot-starter-data-rest` would publish them otherwise).
 
+### HubSpace Christmas tree (`/christmas-tree/**`)
+
+All need `CHRISTMAS_TREE` or `ADMIN`; linking the HubSpace account and choosing the device need `ADMIN`. One tree for the whole site: a single `christmas_tree` document (`ChristmasTreeLink`, id `hubspace`) holds the HubSpace refresh token, so its repository is not exported and no response ever includes a token. Code: `controller/ChristmasTreeController`, `service/christmastree/` (`HubspaceClient` talks to HubSpace's Keycloak login and the Afero API; `ChristmasTreeService`), gRPC `ChristmasTreeService` (`christmas_tree.proto`).
+
+| Method | Path | Auth | Request | Response |
+|---|---|---|---|---|
+| GET | `/christmas-tree` | tree | — | `ChristmasTreeStatusDto { success, message, linked, hubspaceUsername, codePending, deviceId, deviceName, canManage }` (`hubspaceUsername`/`codePending` for admins only) |
+| POST | `/christmas-tree/hubspace/login` | ADMIN | `HubspaceLoginRequestDto { email (≤254), password (≤200) }` | status; `codePending: true` when HubSpace emailed a one-time code. 400 bad credentials, 502 HubSpace failed |
+| POST | `/christmas-tree/hubspace/code` | ADMIN | `HubspaceCodeRequestDto { code (≤20) }` | status. 412 no login waiting (they expire after 10 min); 400 wrong code (the login stays pending) |
+| DELETE | `/christmas-tree/hubspace` | ADMIN | — | status (forgets the account and device) |
+| GET | `/christmas-tree/hubspace/devices` | ADMIN | — | `HubspaceDeviceListDto { devices[{ id, deviceId, name, deviceClass, model, manufacturer, image, children[] }] }` |
+| PUT | `/christmas-tree/device` | ADMIN | `ChristmasTreeDeviceRequestDto { deviceId }` (a metadevice `id`) | status; 404 not on the account |
+| GET | `/christmas-tree/tree` | tree | — | `ChristmasTreeDto { device, functions[] (HubSpace's raw function descriptions), states[] }` |
+| GET | `/christmas-tree/tree/state` | tree | — | `TreeStateListDto { states[{ functionClass, functionInstance, value (any JSON), lastUpdateTime }] }` |
+| PUT | `/christmas-tree/tree/state` | tree | `ChristmasTreeStateRequestDto { values[{ functionClass, functionInstance?, value }] (1–20) }` | `TreeStateListDto` (what HubSpace accepted) |
+
+- 412 on the tree endpoints means it isn't set up yet, or HubSpace refused the stored refresh token (`invalid_grant`): an admin has to log in again. The chosen device is kept.
+- The bearer token is cached in the document and refreshed once on a 401. HubSpace base URLs and the timeout are the `hubspace.*` properties (defaults in `HubspaceClient`).
+- Passwords and one-time codes are passed to HubSpace once and never stored or logged. A pending code login lives in memory only, so a restart means logging in again.
+
 **Usernames are case-insensitive and stored lowercase.** Input is trimmed and lowercased before lookup, so `ZMat` and `zmat` are the same account. Login, reads, updates and deletes accept any casing; responses return the stored lowercase name.
 
 **Admin password reset.** `POST /admin/users/{username}/password-reset` stores a generated temporary password, sets `User.mustChangePassword` and bumps `User.sessionVersion`. Every JWT carries the `sv` claim it was issued with (absent = 0), and `JwtAuthenticationFilter` refuses a token whose `sv` no longer matches or whose user still owes a new password, so the reset ends every existing session (REST and gRPC; the live-board STOMP CONNECT only checks the signature). `UserResponseDto.passwordChangeRequired` shows a pending reset in the admin list.

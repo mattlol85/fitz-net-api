@@ -1,0 +1,122 @@
+syntax = "proto3";
+
+// gRPC equivalent of the HubSpace Christmas tree (ChristmasTreeController /christmas-tree). Every
+// RPC needs a user JWT with CHRISTMAS_TREE or ADMIN; linking the HubSpace account and choosing the
+// tree device need ADMIN. Not set up yet is FAILED_PRECONDITION (HTTP 412); a HubSpace failure is
+// UNAVAILABLE (HTTP 502).
+package fitznet.api.v1;
+
+import "google/protobuf/struct.proto";
+
+option java_multiple_files = true;
+option java_package = "org.fitznet.fitznetapi.grpc.proto";
+
+service ChristmasTreeService {
+  // GET /christmas-tree
+  rpc GetChristmasTreeStatus(GetChristmasTreeStatusRequest) returns (ChristmasTreeStatus);
+  // POST /christmas-tree/hubspace/login (ADMIN)
+  rpc LoginToHubspace(LoginToHubspaceRequest) returns (ChristmasTreeStatus);
+  // POST /christmas-tree/hubspace/code (ADMIN)
+  rpc SubmitHubspaceCode(SubmitHubspaceCodeRequest) returns (ChristmasTreeStatus);
+  // DELETE /christmas-tree/hubspace (ADMIN)
+  rpc UnlinkHubspace(UnlinkHubspaceRequest) returns (ChristmasTreeStatus);
+  // GET /christmas-tree/hubspace/devices (ADMIN)
+  rpc ListHubspaceDevices(ListHubspaceDevicesRequest) returns (ListHubspaceDevicesResponse);
+  // PUT /christmas-tree/device (ADMIN)
+  rpc SelectChristmasTreeDevice(SelectChristmasTreeDeviceRequest) returns (ChristmasTreeStatus);
+  // GET /christmas-tree/tree
+  rpc GetChristmasTree(GetChristmasTreeRequest) returns (ChristmasTree);
+  // GET /christmas-tree/tree/state
+  rpc GetChristmasTreeState(GetChristmasTreeStateRequest) returns (TreeStateList);
+  // PUT /christmas-tree/tree/state
+  rpc SetChristmasTreeState(SetChristmasTreeStateRequest) returns (TreeStateList);
+}
+
+message ChristmasTreeStatus {
+  bool success = 1;
+  string message = 2;
+  // A HubSpace account is linked.
+  bool linked = 3;
+  // The HubSpace login email (ADMIN callers only).
+  optional string hubspace_username = 4;
+  // A login is waiting for the code HubSpace emailed (ADMIN callers only).
+  bool code_pending = 5;
+  // The chosen tree's metadevice id.
+  optional string device_id = 6;
+  optional string device_name = 7;
+  // The caller may link the account and choose the tree.
+  bool can_manage = 8;
+}
+
+message HubspaceDevice {
+  // Metadevice id, used by every other call.
+  string id = 1;
+  // Hardware id; usually what the QR code by the power cord carries.
+  optional string device_id = 2;
+  string name = 3;
+  optional string device_class = 4;
+  optional string model = 5;
+  optional string manufacturer = 6;
+  optional string image = 7;
+  repeated string children = 8;
+}
+
+message TreeState {
+  string function_class = 1;
+  optional string function_instance = 2;
+  // Any JSON: a string, number, or object such as {"color-rgb": {"r": 255, "g": 0, "b": 0}}.
+  google.protobuf.Value value = 3;
+  // Epoch milliseconds.
+  optional int64 last_update_time = 4;
+}
+
+message TreeStateList {
+  repeated TreeState states = 1;
+}
+
+message ChristmasTree {
+  HubspaceDevice device = 1;
+  // HubSpace's raw function objects (functionClass, functionInstance, type, values).
+  repeated google.protobuf.Struct functions = 2;
+  repeated TreeState states = 3;
+}
+
+message GetChristmasTreeStatusRequest {}
+
+message LoginToHubspaceRequest {
+  string email = 1;
+  // Sent to HubSpace once; never stored.
+  string password = 2;
+}
+
+message SubmitHubspaceCodeRequest {
+  string code = 1;
+}
+
+message UnlinkHubspaceRequest {}
+
+message ListHubspaceDevicesRequest {}
+
+message ListHubspaceDevicesResponse {
+  repeated HubspaceDevice devices = 1;
+}
+
+message SelectChristmasTreeDeviceRequest {
+  // Metadevice id from ListHubspaceDevices.
+  string device_id = 1;
+}
+
+message GetChristmasTreeRequest {}
+
+message GetChristmasTreeStateRequest {}
+
+message TreeStateInput {
+  string function_class = 1;
+  optional string function_instance = 2;
+  google.protobuf.Value value = 3;
+}
+
+message SetChristmasTreeStateRequest {
+  // At most 20.
+  repeated TreeStateInput values = 1;
+}

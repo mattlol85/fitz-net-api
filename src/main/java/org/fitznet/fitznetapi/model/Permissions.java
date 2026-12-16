@@ -10,6 +10,8 @@ public final class Permissions {
   public static final String AI_USER = "AI_USER";
   /** Lori-Net (lori.fitznet.org) and its recipe books. */
   public static final String LORINET_ACCESS = "LORINET_ACCESS";
+  /** Control the HubSpace Christmas tree (setting it up needs ADMIN). */
+  public static final String CHRISTMAS_TREE = "CHRISTMAS_TREE";
   public static final String AUTHORITY_PREFIX = "PERM_";
 
   private Permissions() {}
