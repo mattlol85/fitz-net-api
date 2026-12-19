@@ -55,7 +55,7 @@ public class GatewayTurnStreamer {
 
   private static final Logger logger = LoggerFactory.getLogger(GatewayTurnStreamer.class);
   private static final Pattern ADDRESS_LIKE =
-      Pattern.compile("(?i)https?://|\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?\\b");
+      Pattern.compile("(?i)(?:\\d{1,3}\\.){3}\\d{1,3}|::|(?:[\\da-f]{1,4}:){3}|://");
 
   public record GatewayResult(
       TurnResult turn, String workerId, String workerName, String model) {}
@@ -249,11 +249,16 @@ public class GatewayTurnStreamer {
             onErrorNode(event.get("error"));
             return;
           }
-          onChunk(event);
           if (event.path("done").asBoolean(false)) {
+            JsonNode msg = event.path("message");
+            if (!msg.path("thinking").asText("").isEmpty()
+                || !msg.path("content").asText("").isEmpty()) {
+              onChunk(event);
+            }
             complete(event);
             return;
           }
+          onChunk(event);
         }
         fail(ChatErrorCodes.NODE_UNREACHABLE, "AI gateway closed the stream before finishing");
       }
