@@ -1,0 +1,62 @@
+syntax = "proto3";
+package fitznet.api.v1;
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+option java_multiple_files = true;
+option java_package = "org.fitznet.fitznetapi.grpc.proto";
+
+service InferenceService {
+  rpc Dashboard(google.protobuf.Empty) returns (InferenceDashboard);
+  rpc IssueKey(IssueKeyRequest) returns (IssuedKey);
+  rpc RevokeKey(RevokeKeyRequest) returns (InferenceDashboard);
+  rpc SetPrivacy(PrivacyRequest) returns (InferenceDashboard);
+  // Internal callers authenticate with x-fitz-service-token metadata.
+  // Validate also takes x-fitz-inference-key metadata.
+  rpc Validate(InferenceValidation) returns (InferenceDecision);
+}
+
+message InferenceKey {
+  string id = 1;
+  string name = 2;
+  repeated string scopes = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp revoked_at = 5;
+}
+
+message InferenceDashboard {
+  repeated InferenceKey keys = 1;
+  bool community_opt_in = 2;
+  repeated string pool_ids = 3;
+  int32 used_requests = 4;
+  int32 daily_limit = 5;
+  google.protobuf.Timestamp resets_at = 6;
+}
+
+message IssueKeyRequest {
+  string name = 1;
+  repeated string scopes = 2;
+}
+
+message IssuedKey {
+  InferenceKey key = 1;
+  string secret = 2;
+}
+
+message RevokeKeyRequest { string id = 1; }
+message PrivacyRequest { bool community_opt_in = 1; }
+
+message InferenceValidation {
+  int32 version = 1;
+  string request_id = 2;
+  string scope = 3;
+}
+
+message InferenceDecision {
+  int32 version = 1;
+  bool allowed = 2;
+  string reason = 3;
+  string subject_id = 4;
+  repeated string pool_ids = 5;
+  int32 remaining_requests = 6;
+}
