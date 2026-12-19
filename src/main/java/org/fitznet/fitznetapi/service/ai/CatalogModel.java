@@ -24,7 +24,37 @@ public record CatalogModel(
     boolean loadedInOllama,
     boolean warming,
     Instant loadedUntil,
-    Long vramMb) {
+    Long vramMb,
+    String digest) {
+
+  public CatalogModel(
+      String name,
+      String family,
+      String parameterSize,
+      String quantization,
+      Long sizeBytes,
+      Integer contextLength,
+      Integer maxContextLength,
+      List<String> capabilities,
+      boolean loadedInOllama,
+      boolean warming,
+      Instant loadedUntil,
+      Long vramMb) {
+    this(
+        name,
+        family,
+        parameterSize,
+        quantization,
+        sizeBytes,
+        contextLength,
+        maxContextLength,
+        capabilities,
+        loadedInOllama,
+        warming,
+        loadedUntil,
+        vramMb,
+        null);
+  }
 
   /** Loaded, or about to be: routing treats both as warm. */
   public boolean loaded() {

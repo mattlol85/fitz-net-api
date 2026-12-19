@@ -47,6 +47,8 @@ import org.fitznet.fitznetapi.grpc.proto.RegenerateMessageRequest;
 import org.fitznet.fitznetapi.grpc.proto.SendMessageRequest;
 import org.fitznet.fitznetapi.grpc.proto.SummarizeConversationRequest;
 import org.fitznet.fitznetapi.grpc.proto.SummarizeConversationResponse;
+import org.fitznet.fitznetapi.grpc.proto.TurnActivity;
+import org.fitznet.fitznetapi.grpc.proto.TurnActivityAssignment;
 import org.fitznet.fitznetapi.grpc.proto.TurnAlternative;
 import org.fitznet.fitznetapi.grpc.proto.TurnContext;
 import org.fitznet.fitznetapi.grpc.proto.TurnDelta;
@@ -324,6 +326,7 @@ public class AiChatGrpcService extends AiChatServiceGrpc.AiChatServiceImplBase {
           switch (name) {
             case "meta" -> TurnEvent.newBuilder().setMeta(meta(data)).build();
             case "status" -> TurnEvent.newBuilder().setStatus(status(data)).build();
+            case "activity" -> TurnEvent.newBuilder().setActivity(activity(data)).build();
             case "thinking" ->
                 TurnEvent.newBuilder()
                     .setThinking(TurnDelta.newBuilder().setContent(text(data, "content")))
@@ -336,6 +339,25 @@ public class AiChatGrpcService extends AiChatServiceGrpc.AiChatServiceImplBase {
             case "error" -> TurnEvent.newBuilder().setError(error(data)).build();
             default -> throw new IllegalArgumentException("Unknown turn event: " + name);
           });
+    }
+
+    private static TurnActivity activity(Map<String, ?> data) {
+      TurnActivity.Builder b =
+          TurnActivity.newBuilder()
+              .setRequestId(text(data, "requestId"))
+              .setSequence(integer(data, "sequence"))
+              .setState(text(data, "state"));
+      if (data.get("assignments") instanceof List<?> assignments) {
+        for (Object item : assignments) {
+          if (item instanceof Map<?, ?> entry) {
+            b.addAssignments(
+                TurnActivityAssignment.newBuilder()
+                    .setWorkerName(text(entry, "workerName"))
+                    .setModel(text(entry, "model")));
+          }
+        }
+      }
+      return b.build();
     }
 
     /** HTTP/2 keeps the stream alive on its own; just notice a cancelled call promptly. */

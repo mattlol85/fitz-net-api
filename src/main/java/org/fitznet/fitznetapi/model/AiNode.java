@@ -40,4 +40,12 @@ public class AiNode {
   Integer vramUsedMb;
   /** When {@link #vramTotalMb} / {@link #vramUsedMb} were last reported. */
   Instant vramReportedAt;
+  /** Optional worker pool ID (defaults to "private" when absent). Internal only. */
+  String poolId;
+  /** Optional CPU description from heartbeat (PR #107). */
+  String cpu;
+  /** Optional GPU description from heartbeat (PR #107). */
+  String gpu;
+  /** Optional free system RAM in MiB from heartbeat (PR #107). */
+  Long freeRamMiB;
 }

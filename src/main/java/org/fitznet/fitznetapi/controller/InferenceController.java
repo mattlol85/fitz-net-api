@@ -72,7 +72,7 @@ public class InferenceController {
     return access.validate(key, request);
   }
 
-  private void requireGateway(String presented) {
+  public void requireGateway(String presented) {
     if (gatewayToken == null || presented == null
         || !MessageDigest.isEqual(gatewayToken, presented.getBytes(StandardCharsets.UTF_8))) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Gateway authentication required");

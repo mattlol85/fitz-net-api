@@ -76,7 +76,7 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers("/ws-board/**")
                     .permitAll()
-                    .requestMatchers("/internal/ai/validate")
+                    .requestMatchers("/internal/ai/validate", "/internal/ai/inventory")
                     .permitAll()
                     .requestMatchers("/node/register", "/node/heartbeat", "/node/list")
                     .permitAll()

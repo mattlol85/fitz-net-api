@@ -28,6 +28,9 @@ import org.fitznet.fitznetapi.service.ai.TurnResult.Ended;
 import org.slf4j.Logger;
 import org.springframework.data.mongodb.core.query.Update;
 import org.slf4j.LoggerFactory;
+import org.fitznet.fitznetapi.dto.InferenceDto;
+import org.fitznet.fitznetapi.service.ai.GatewayTurnStreamer.GatewayResult;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -41,7 +44,8 @@ import org.springframework.web.server.ResponseStatusException;
  * <p>Split in two so REST can still answer with a normal JSON error: {@link #prepare} validates
  * (400/404/409, nothing persisted), takes the conversation's single generation slot and applies the
  * action (persist or truncate, create the assistant message as {@code streaming}); {@link #run}
- * then routes, builds the prompt, streams through {@link OllamaTurnStreamer}, writes exactly one
+ * then routes, builds the prompt, streams through {@link OllamaTurnStreamer} (or delegates to
+ * {@link GatewayTurnStreamer} when {@code ai.gateway.enabled=true}), writes exactly one
  * {@code done} or {@code error} (none when the client cancelled), and always persists the assistant
  * message and frees the slot in a {@code finally}.
  */
@@ -134,6 +138,45 @@ public class TurnService {
   private final AiNodeRepository nodes;
   private final ConversationWrites writes;
   private final int maxMessageChars;
+  private final GatewayTurnStreamer gatewayStreamer;
+  private final InferenceAccess inferenceAccess;
+  private final boolean gatewayEnabled;
+
+  @Autowired
+  public TurnService(
+      AiConversationRepository conversations,
+      AiMessageRepository messages,
+      ConversationAccess access,
+      GenerationRegistry generations,
+      ModelRouter router,
+      OllamaTurnStreamer streamer,
+      ConversationSettingsResolver settings,
+      AiPreferencesService preferences,
+      ObjectProvider<MessageLifecycleHook> hooks,
+      AttachmentService attachments,
+      AiNodeRepository nodes,
+      ConversationWrites writes,
+      @Value("${ai.chat.max-message-chars:32000}") int maxMessageChars,
+      GatewayTurnStreamer gatewayStreamer,
+      InferenceAccess inferenceAccess,
+      @Value("${ai.gateway.enabled:false}") boolean gatewayEnabled) {
+    this.conversations = conversations;
+    this.messages = messages;
+    this.access = access;
+    this.generations = generations;
+    this.router = router;
+    this.streamer = streamer;
+    this.settings = settings;
+    this.preferences = preferences;
+    this.hooks = hooks;
+    this.attachments = attachments;
+    this.nodes = nodes;
+    this.writes = writes;
+    this.maxMessageChars = maxMessageChars;
+    this.gatewayStreamer = gatewayStreamer;
+    this.inferenceAccess = inferenceAccess;
+    this.gatewayEnabled = gatewayEnabled;
+  }
 
   public TurnService(
       AiConversationRepository conversations,
@@ -148,20 +191,24 @@ public class TurnService {
       AttachmentService attachments,
       AiNodeRepository nodes,
       ConversationWrites writes,
-      @Value("${ai.chat.max-message-chars:32000}") int maxMessageChars) {
-    this.conversations = conversations;
-    this.messages = messages;
-    this.access = access;
-    this.generations = generations;
-    this.router = router;
-    this.streamer = streamer;
-    this.settings = settings;
-    this.preferences = preferences;
-    this.hooks = hooks;
-    this.attachments = attachments;
-    this.nodes = nodes;
-    this.writes = writes;
-    this.maxMessageChars = maxMessageChars;
+      int maxMessageChars) {
+    this(
+        conversations,
+        messages,
+        access,
+        generations,
+        router,
+        streamer,
+        settings,
+        preferences,
+        hooks,
+        attachments,
+        nodes,
+        writes,
+        maxMessageChars,
+        null,
+        null,
+        false);
   }
 
   // ---- step 1: validate and apply ----------------------------------------------------------
@@ -484,6 +531,11 @@ public class TurnService {
     // Read at generation time: a preset edited or deleted since the last turn applies right now.
     EffectiveSettings effective = settings.resolve(conversation);
 
+    if (gatewayEnabled) {
+      runViaGateway(turn, sink, finish, conversation, target, effective);
+      return;
+    }
+
     RouteOutcome first = router.route(target.model(), target.nodeId(), Set.of());
     if (first instanceof RouteOutcome.Failed failed) {
       failWith(turn, sink, finish, failed.code(), failed.message(), failed.retryable(), failed.alternatives());
@@ -551,6 +603,123 @@ public class TurnService {
       finishFromResult(turn, sink, finish, effective, routed, plan, result, tried);
       return;
     }
+  }
+
+  private void runViaGateway(
+      PreparedTurn turn,
+      ChatEventSink sink,
+      Finish finish,
+      AiConversation conversation,
+      ModelTarget target,
+      EffectiveSettings effective) {
+    InferenceDto.Decision admission;
+    try {
+      admission = inferenceAccess.admitWebsite(conversation.getOwnerUsername());
+    } catch (ResponseStatusException denied) {
+      failWith(
+          turn,
+          sink,
+          finish,
+          ChatErrorCodes.NODE_ERROR,
+          denied.getReason() == null ? "AI access required" : denied.getReason(),
+          false,
+          List.of());
+      return;
+    }
+    if (!admission.allowed()) {
+      failWith(
+          turn,
+          sink,
+          finish,
+          ChatErrorCodes.QUOTA_EXCEEDED,
+          "Daily AI request limit reached.",
+          false,
+          List.of());
+      return;
+    }
+
+    RouteOutcome first = router.route(target.model(), target.nodeId(), Set.of());
+    RoutedTarget routed;
+    if (first instanceof RouteOutcome.Routed found) {
+      routed = effective.apply(found.target());
+    } else if (target.nodeId() != null) {
+      RouteOutcome.Failed failed = (RouteOutcome.Failed) first;
+      failWith(turn, sink, finish, failed.code(), failed.message(), failed.retryable(), failed.alternatives());
+      return;
+    } else {
+      // Auto target: let fitz-net-ai schedule across authorized discovered workers even if the
+      // API's local catalogue does not have a matching warm entry.
+      int contextLength = effective.numCtxCap() != null ? effective.numCtxCap() : 8192;
+      routed =
+          new RoutedTarget(
+              null,
+              "Auto",
+              null,
+              target.model(),
+              true,
+              List.of("completion"),
+              contextLength,
+              false);
+    }
+
+    List<AiMessage> stored = access.history(conversation.getId());
+    boolean newMessageHasImages =
+        turn.userMessage.getAttachments() != null && !turn.userMessage.getAttachments().isEmpty();
+    if (first instanceof RouteOutcome.Routed && newMessageHasImages && !routed.hasCapability("vision")) {
+      failWith(
+          turn,
+          sink,
+          finish,
+          ChatErrorCodes.MODEL_NOT_VISION,
+          routed.model() + " cannot see images. Pick a vision model or remove the image.",
+          false,
+          List.of());
+      return;
+    }
+    boolean allowVision = first instanceof RouteOutcome.Routed ? routed.hasCapability("vision") : newMessageHasImages;
+    PromptPlan plan =
+        ContextBuilder.build(
+            stored,
+            conversation.getSummary(),
+            effective.systemPrompt(),
+            routed.contextLength(),
+            allowVision);
+    if (plan.tooSmall()) {
+      failWith(
+          turn,
+          sink,
+          finish,
+          ChatErrorCodes.CONTEXT_TOO_SMALL,
+          "Your message is too long for this model's context window.",
+          false,
+          List.of());
+      return;
+    }
+
+    // meta must precede any activity event so website PR #114 correlates requestId === assistantMessageId.
+    write(sink, "meta", metaEvent(turn, routed, plan, effective));
+
+    Map<String, String> imageCache = new HashMap<>();
+    GatewayResult outcome =
+        gatewayStreamer.stream(
+            turnRequest(turn, effective, routed, plan, imageCache),
+            turn.assistantMessageId(),
+            admission.poolIds(),
+            sink);
+    RoutedTarget recorded = routed;
+    if (outcome.workerId() != null || outcome.model() != null) {
+      recorded =
+          new RoutedTarget(
+              outcome.workerId() != null ? outcome.workerId() : routed.nodeId(),
+              outcome.workerName() != null ? outcome.workerName() : routed.nodeName(),
+              routed.address(),
+              outcome.model() != null ? outcome.model() : routed.model(),
+              routed.auto(),
+              routed.capabilities(),
+              routed.contextLength(),
+              routed.loaded());
+    }
+    finishFromResult(turn, sink, finish, effective, recorded, plan, outcome.turn(), Set.of());
   }
 
   private void finishFromResult(
