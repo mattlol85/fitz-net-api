@@ -387,8 +387,8 @@ message EditMessageRequest {
   ModelTarget target = 5;
 }
 
-// Grammar: meta? (status | thinking | token | meta)* (done | error). meta repeats only after an Auto
-// failover (same ids). Fields 7 and 8 are reserved for tool_call and tool_result.
+// Grammar: meta? (status | activity | thinking | token | meta)* (done | error). meta repeats only
+// after an Auto failover (same ids). Fields 7 and 8 are reserved for tool_call and tool_result.
 message TurnEvent {
   reserved 7, 8;
   oneof event {
@@ -398,7 +398,23 @@ message TurnEvent {
     TurnDelta token = 4;
     TurnDone done = 5;
     TurnError error = 6;
+    TurnActivity activity = 9;
   }
+}
+
+message TurnActivityAssignment {
+  string worker_name = 1;
+  string model = 2;
+}
+
+// Live worker assignment snapshot forwarded for the authorized turn owner (website PR #114 shape).
+// Never carries worker addresses, credentials, or prompts.
+message TurnActivity {
+  string request_id = 1;
+  int32 sequence = 2;
+  // "queued", "loading", "generating" or "terminated".
+  string state = 3;
+  repeated TurnActivityAssignment assignments = 4;
 }
 
 message TurnContext {

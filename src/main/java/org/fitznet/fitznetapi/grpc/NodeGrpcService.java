@@ -87,7 +87,10 @@ public class NodeGrpcService extends NodeServiceGrpc.NodeServiceImplBase {
             request.hasModels() ? request.getModels().getValuesList() : null,
             optional(request.hasAddress(), request.getAddress()),
             request.hasVramTotalMb() ? request.getVramTotalMb() : null,
-            request.hasVramUsedMb() ? request.getVramUsedMb() : null);
+            request.hasVramUsedMb() ? request.getVramUsedMb() : null,
+            optional(request.hasCpu(), request.getCpu()),
+            optional(request.hasGpu(), request.getGpu()),
+            request.hasFreeRamMib() ? request.getFreeRamMib() : null);
     nodeController.heartbeat(
         validator.required("node_id", request.getNodeId()),
         validator.required("node_key", request.getNodeKey()),

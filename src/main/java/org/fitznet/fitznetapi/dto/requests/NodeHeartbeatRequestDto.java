@@ -25,11 +25,32 @@ public class NodeHeartbeatRequestDto {
   @Max(MAX_VRAM_MB)
   Integer vramUsedMb;
 
+  /** Optional CPU model string (PR #107). Absent or blank leaves the stored value alone. */
+  @jakarta.validation.constraints.Size(max = 128)
+  String cpu;
+
+  /** Optional GPU model string (PR #107). Absent or blank leaves the stored value alone. */
+  @jakarta.validation.constraints.Size(max = 128)
+  String gpu;
+
+  /** Optional available physical RAM in MiB (PR #107). Absent leaves the stored value alone. */
+  @Min(0)
+  @Max(MAX_RAM_MIB)
+  Long freeRamMiB;
+
   static final int MAX_VRAM_MB = 4_194_304;
+  static final long MAX_RAM_MIB = 16_777_216L;
 
   public NodeHeartbeatRequestDto(String status, List<String> models, String address) {
-    this.status = status;
-    this.models = models;
-    this.address = address;
+    this(status, models, address, null, null, null, null, null);
+  }
+
+  public NodeHeartbeatRequestDto(
+      String status,
+      List<String> models,
+      String address,
+      Integer vramTotalMb,
+      Integer vramUsedMb) {
+    this(status, models, address, vramTotalMb, vramUsedMb, null, null, null);
   }
 }

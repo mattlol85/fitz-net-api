@@ -75,6 +75,10 @@ message HeartbeatRequest {
   // leaves the stored value untouched, so nodes on an older installer keep working.
   optional int32 vram_total_mb = 6;
   optional int32 vram_used_mb = 7;
+  // Optional host telemetry (Fitz-Net PR #107). Absent leaves the stored value untouched.
+  optional string cpu = 8;
+  optional string gpu = 9;
+  optional int64 free_ram_mib = 10;
 }
 
 message HeartbeatResponse {}

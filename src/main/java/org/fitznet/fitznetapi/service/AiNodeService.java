@@ -103,6 +103,24 @@ public class AiNodeService {
       String address,
       Integer vramTotalMb,
       Integer vramUsedMb) {
+    heartbeat(nodeId, nodeKey, status, models, address, vramTotalMb, vramUsedMb, null, null, null);
+  }
+
+  /**
+   * Records a heartbeat including optional PR #107 host telemetry ({@code cpu}, {@code gpu},
+   * {@code freeRamMiB}). Absent values leave the stored fields untouched.
+   */
+  public void heartbeat(
+      String nodeId,
+      String nodeKey,
+      NodeStatus status,
+      List<String> models,
+      String address,
+      Integer vramTotalMb,
+      Integer vramUsedMb,
+      String cpu,
+      String gpu,
+      Long freeRamMiB) {
     AiNode node =
         aiNodeRepository
             .findById(nodeId)
@@ -128,6 +146,15 @@ public class AiNodeService {
         node.setVramUsedMb(vramUsedMb);
       }
       node.setVramReportedAt(node.getLastHeartbeatAt());
+    }
+    if (cpu != null && !cpu.isBlank()) {
+      node.setCpu(cpu.strip());
+    }
+    if (gpu != null && !gpu.isBlank()) {
+      node.setGpu(gpu.strip());
+    }
+    if (freeRamMiB != null) {
+      node.setFreeRamMiB(freeRamMiB);
     }
     aiNodeRepository.save(node);
   }

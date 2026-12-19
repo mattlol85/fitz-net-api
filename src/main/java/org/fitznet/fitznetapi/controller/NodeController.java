@@ -56,7 +56,11 @@ public class NodeController {
     String address = request != null ? request.getAddress() : null;
     Integer vramTotalMb = request != null ? request.getVramTotalMb() : null;
     Integer vramUsedMb = request != null ? request.getVramUsedMb() : null;
-    aiNodeService.heartbeat(nodeId, nodeKey, status, models, address, vramTotalMb, vramUsedMb);
+    String cpu = request != null ? request.getCpu() : null;
+    String gpu = request != null ? request.getGpu() : null;
+    Long freeRamMiB = request != null ? request.getFreeRamMiB() : null;
+    aiNodeService.heartbeat(
+        nodeId, nodeKey, status, models, address, vramTotalMb, vramUsedMb, cpu, gpu, freeRamMiB);
   }
 
   @GetMapping("/node/list")

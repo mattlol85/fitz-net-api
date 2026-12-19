@@ -503,7 +503,8 @@ public class ModelCatalogService {
               loadedEntry != null,
               warmUpRegistry.isInFlight(node.getId(), tag.name()),
               loadedEntry == null ? null : loadedEntry.expiresAt(),
-              loadedEntry == null ? null : loadedEntry.vramMb()));
+              loadedEntry == null ? null : loadedEntry.vramMb(),
+              tag.digest()));
     }
     models.sort(Comparator.comparing(CatalogModel::name));
     return List.copyOf(models);

@@ -11,6 +11,7 @@ public final class ChatErrorCodes {
   public static final String TIMEOUT = "TIMEOUT";
   public static final String MODEL_NOT_VISION = "MODEL_NOT_VISION";
   public static final String CONTEXT_TOO_SMALL = "CONTEXT_TOO_SMALL";
+  public static final String QUOTA_EXCEEDED = "QUOTA_EXCEEDED";
   public static final String INTERNAL = "INTERNAL";
 
   private ChatErrorCodes() {}
