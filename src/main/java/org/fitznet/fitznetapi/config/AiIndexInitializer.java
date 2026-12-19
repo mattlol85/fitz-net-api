@@ -75,6 +75,9 @@ public class AiIndexInitializer implements ApplicationRunner {
     mongoTemplate
         .indexOps(AiPreset.class)
         .createIndex(new Index().on("visibility", Sort.Direction.ASC).named("visibility"));
-    log.info("Ensured Matt-GPT conversation, message, attachment and preset indexes");
+    mongoTemplate
+        .indexOps("ai_inference_keys")
+        .createIndex(new Index().on("owner", Sort.Direction.ASC).named("owner"));
+    log.info("Ensured Matt-GPT conversation, message, attachment, preset and inference key indexes");
   }
 }
