@@ -1,7 +1,10 @@
 package org.fitznet.fitznetapi.grpc;
 
 import io.grpc.ForwardingServerCallListener.SimpleForwardingServerCallListener;
+import io.grpc.Context;
+import io.grpc.Contexts;
 import io.grpc.Metadata;
+import org.fitznet.fitznetapi.grpc.proto.InferenceServiceGrpc;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
@@ -33,6 +36,9 @@ import org.springframework.stereotype.Component;
 @Order(GrpcExceptionHandlerInterceptor.ORDER + 10)
 public class GrpcAuthInterceptor implements ServerInterceptor {
 
+  static final Context.Key<String> SERVICE_TOKEN = Context.key("fitz-service-token");
+  static final Context.Key<String> INFERENCE_KEY = Context.key("fitz-inference-key");
+
   static final Metadata.Key<String> AUTHORIZATION =
       Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
   static final Metadata.Key<String> ADMIN_KEY =
@@ -44,6 +50,7 @@ public class GrpcAuthInterceptor implements ServerInterceptor {
   /** Mirrors SecurityConfig's permitAll() endpoints. */
   private static final Set<String> PUBLIC_METHODS =
       Set.of(
+          InferenceServiceGrpc.getValidateMethod().getFullMethodName(),
           InfoServiceGrpc.getGetInfoMethod().getFullMethodName(),
           UserServiceGrpc.getCreateUserMethod().getFullMethodName(),
           UserServiceGrpc.getLoginMethod().getFullMethodName(),
@@ -79,6 +86,12 @@ public class GrpcAuthInterceptor implements ServerInterceptor {
     context.setAuthentication(auth);
     SecurityContextHolder.setContext(context);
     try {
+      if (InferenceServiceGrpc.SERVICE_NAME.equals(call.getMethodDescriptor().getServiceName())) {
+        var rpc = Context.current().withValues(
+            SERVICE_TOKEN, headers.get(Metadata.Key.of("x-fitz-service-token", Metadata.ASCII_STRING_MARSHALLER)),
+            INFERENCE_KEY, headers.get(Metadata.Key.of("x-fitz-inference-key", Metadata.ASCII_STRING_MARSHALLER)));
+        return new SecurityContextListener<>(Contexts.interceptCall(rpc, call, headers, next), context);
+      }
       return new SecurityContextListener<>(next.startCall(call, headers), context);
     } finally {
       SecurityContextHolder.clearContext();
