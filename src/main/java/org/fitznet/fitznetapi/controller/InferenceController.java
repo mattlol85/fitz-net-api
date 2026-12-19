@@ -64,8 +64,11 @@ public class InferenceController {
   public Decision validate(
       @RequestHeader(value = "X-Fitz-Service-Token", required = false) String serviceToken,
       @RequestHeader(value = "X-Fitz-Inference-Key", required = false) String key,
-      @RequestBody Validation request) {
+      @RequestBody(required = false) @Valid Validation request) {
     requireGateway(serviceToken);
+    if (request == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Validation body required");
+    }
     return access.validate(key, request);
   }
 

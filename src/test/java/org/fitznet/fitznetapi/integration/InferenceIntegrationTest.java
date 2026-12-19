@@ -13,8 +13,12 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 import org.fitznet.fitznetapi.config.EmbeddedMongoTestConfiguration;
+import org.fitznet.fitznetapi.controller.InferenceController;
 import org.fitznet.fitznetapi.dto.InferenceDto;
 import org.fitznet.fitznetapi.grpc.proto.InferenceServiceGrpc;
 import org.fitznet.fitznetapi.grpc.proto.InferenceValidation;
@@ -33,7 +37,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {"FITZ_AI_SERVICE_TOKEN=fixture", "FITZ_AI_DAILY_LIMIT=2"})
@@ -88,6 +94,7 @@ class InferenceIntegrationTest {
         .andExpect(jsonPath("$.poolIds[1]").value("community"))
         .andExpect(jsonPath("$.remainingRequests").value(1));
     mvc.perform(delete(path).header("Authorization", auth)).andExpect(status().isOk());
+    mvc.perform(delete(path).header("Authorization", auth)).andExpect(status().isNotFound());
     mvc.perform(validate(issued.secret())).andExpect(jsonPath("$.reason").value("invalid"));
   }
 
@@ -99,17 +106,81 @@ class InferenceIntegrationTest {
   @Test
   void shouldSeparateCredentialsAndRequireCurrentPermission() throws Exception {
     mvc.perform(get("/ai/inference")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/ai/inference").header("X-Admin-Key", "test-admin-api-key"))
+        .andExpect(status().isForbidden());
     mvc.perform(get("/ai/inference").header("Authorization", "Bearer " + jwt.generateToken("restricted")))
         .andExpect(status().isForbidden());
     mvc.perform(post("/internal/ai/validate").header("Authorization", auth)
         .header("X-Node-Key", "fixture").contentType("application/json").content(check))
         .andExpect(status().isUnauthorized());
+    mvc.perform(post("/internal/ai/validate").header("X-Fitz-Service-Token", "fixture")
+        .header("X-Fitz-Inference-Key", "ignored").contentType("application/json").content("null"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(post("/internal/ai/validate").header("X-Fitz-Service-Token", "fixture")
+        .header("X-Fitz-Inference-Key", "ignored").contentType("application/json"))
+        .andExpect(status().isBadRequest());
     mvc.perform(validate("fixture")).andExpect(jsonPath("$.reason").value("invalid"));
     var key = access.issue("alice", new InferenceDto.Issue("editor", null));
     var owner = users.findByUsername("alice");
     owner.setPermissions(Set.of());
     users.save(owner);
     mvc.perform(validate(key.secret())).andExpect(jsonPath("$.reason").value("forbidden"));
+  }
+
+  @Test
+  void shouldDenyValidationAfterPasswordResetOrMustChangeAndFailClosedWithoutToken() {
+    var key = access.issue("alice", new InferenceDto.Issue("editor", null));
+    var owner = users.findByUsername("alice");
+    owner.setSessionVersion(owner.currentSessionVersion() + 1);
+    users.save(owner);
+    assertThat(access.validate(key.secret(), new InferenceDto.Validation(1, "reset", "chat:write"))
+        .reason()).isEqualTo("forbidden");
+
+    owner.setSessionVersion(0);
+    owner.setMustChangePassword(true);
+    users.save(owner);
+    assertThat(access.validate(key.secret(), new InferenceDto.Validation(1, "pw", "chat:write"))
+        .reason()).isEqualTo("forbidden");
+
+    var unconfigured = new InferenceController(access, "");
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> unconfigured.validate(
+            "", key.secret(), new InferenceDto.Validation(1, "r1", "chat:write")))
+        .isInstanceOf(ResponseStatusException.class)
+        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isEqualTo(HttpStatus.UNAUTHORIZED);
+  }
+
+  @Test
+  void shouldAllowAllConcurrentFirstOfDayRequestsWithinLimit() throws Exception {
+    mongo.dropCollection("ai_inference_usage");
+    var limited = new InferenceAccess(mongo, users, 10);
+    var key = limited.issue("alice", new InferenceDto.Issue("editor", null));
+    int callers = 5;
+    var ready = new CountDownLatch(callers);
+    var start = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(callers)) {
+      var futures = IntStream.range(0, callers)
+          .mapToObj(i -> pool.submit(() -> {
+            ready.countDown();
+            try {
+              start.await();
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+            }
+            return limited.validate(key.secret(), new InferenceDto.Validation(1, "c" + i, "chat:write"));
+          }))
+          .toList();
+      ready.await();
+      start.countDown();
+      long allowed = 0;
+      for (Future<InferenceDto.Decision> f : futures) {
+        if (f.get().allowed()) {
+          allowed++;
+        }
+      }
+      assertThat(allowed).isEqualTo(callers);
+    }
+    assertThat(limited.dashboard("alice").usedRequests()).isEqualTo(callers);
   }
 
   @Test

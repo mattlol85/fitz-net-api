@@ -137,22 +137,33 @@ public class InferenceAccess {
     if ("chat:write".equals(scope)) {
       if (dailyLimit <= 0) return deny("quota");
       // The _id index makes first-use creation atomic. Every subsequent reservation must
-      // satisfy used < limit in the same Mongo operation as the increment.
-      try {
-        Usage usage = mongo.findAndModify(
-            query(where("_id").is(bucket).and("used").lt(dailyLimit)),
-            new Update().inc("used", 1), FindAndModifyOptions.options().upsert(true).returnNew(true),
-            Usage.class);
-        if (usage == null) return deny("quota");
-        used = usage.used();
-      } catch (DuplicateKeyException exhausted) {
-        return deny("quota");
-      }
+      // satisfy used < limit in the same Mongo operation as the increment. If two requests
+      // race to create today's bucket, the loser sees DuplicateKeyException and retries
+      // against the now-existing document with upsert(false).
+      Usage usage = reserve(bucket);
+      if (usage == null) return deny("quota");
+      used = usage.used();
     } else {
       Usage usage = mongo.findById(bucket, Usage.class);
       used = usage == null ? 0 : usage.used();
     }
     return new Decision(1, true, null, owner, grants, Math.max(0, dailyLimit - used));
+  }
+
+  private Usage reserve(String bucket) {
+    try {
+      return mongo.findAndModify(
+          query(where("_id").is(bucket).and("used").lt(dailyLimit)),
+          new Update().inc("used", 1),
+          FindAndModifyOptions.options().upsert(true).returnNew(true),
+          Usage.class);
+    } catch (DuplicateKeyException conflict) {
+      return mongo.findAndModify(
+          query(where("_id").is(bucket).and("used").lt(dailyLimit)),
+          new Update().inc("used", 1),
+          FindAndModifyOptions.options().upsert(false).returnNew(true),
+          Usage.class);
+    }
   }
 
   private List<String> pools(String owner) {
